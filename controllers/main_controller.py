@@ -1,0 +1,113 @@
+from PySide6.QtCore import QObject, Slot
+
+from workers.scan_worker import ScanWorker
+
+class MainController(QObject):
+    def __init__(self, view):
+        super().__init__(view)
+        self.view = view
+        self.worker = None
+        self._last_phase_message = None
+        self.view.start_button.clicked.connect(self.start_scan)
+        self.view.cancel_button.clicked.connect(self.cancel_scan)
+
+    def cancel_scan(self):
+        if self.worker and self.worker.isRunning():
+            self.view.cancel_button.setEnabled(False)
+            self.view.status.setText("Annullamento in corso...")
+            self.view.log.append("Richiesta di annullamento inviata.")
+            self.worker.cancel()
+
+    def start_scan(self):
+        if self.worker and self.worker.isRunning():
+            return
+        cfg = {
+            "host": self.view.host.text().strip(),
+            "port": self.view.port.value(),
+            "username": self.view.username.text().strip(),
+            "key_file": self.view.key_file.text().strip(),
+            "remote_root": self.view.remote_root.text().strip(),
+            "local_root": self.view.local_root.text().strip(),
+            "database": self.view.database.text().strip(),
+            "parallel": self.view.parallel.value(),
+        }
+        if not all((cfg["host"], cfg["username"], cfg["remote_root"],
+                    cfg["local_root"], cfg["database"], cfg["key_file"])):
+            self.view.status.setText("Compila tutti i campi.")
+            return
+
+        self.view.start_button.setEnabled(False)
+        self.view.cancel_button.setEnabled(True)
+        self.view.progress.setValue(0)
+        self.view.log.clear()
+        self._last_phase_message = None
+        self.view.summary.setText("Scansione in corso...")
+        self.view.status.setText("Avvio...")
+        self.worker = ScanWorker(cfg)
+        self.worker.progress.connect(self.on_progress)
+        self.worker.completed.connect(self.on_completed)
+        self.worker.failed.connect(self.on_failed)
+        self.worker.cancelled.connect(self.on_cancelled)
+        self.worker.start()
+
+    @Slot(int, str)
+    def on_progress(self, value, message):
+        self.view.progress.setValue(value)
+        self.view.status.setText(message)
+        if not message.startswith((
+            "Hash locale:", "Hash remoto SFTP:", "Directory SFTP:"
+        )):
+            if message != self._last_phase_message:
+                self.view.log.append(message)
+                self._last_phase_message = message
+
+    @Slot(object)
+    def on_completed(self, result):
+        self.view.start_button.setEnabled(True)
+        self.view.cancel_button.setEnabled(False)
+        comp = result["comparison"]
+        summary = (
+            f"Scansione: {result['scan_id']}\\n"
+            f"File elaborati: {result['local_ok']} locali, {result['remote_ok']} remoti.\\n"
+            f"Identici (SHA-256): {comp['identical']}\\n"
+            f"Solo remoti: {len(comp['only_remote'])}\\n"
+            f"Solo locali: {len(comp['only_local'])}\\n"
+            f"Hash differenti: {len(comp['different'])}"
+        )
+        self.view.summary.setText(summary)
+        self.view.log.append(summary)
+        if result["local_errors"] or result["remote_errors"]:
+            self.view.log.append("\\nERRORI:")
+            for error in result["local_errors"][:30] + result["remote_errors"][:30]:
+                self.view.log.append(error)
+            self.view.status.setText("Completato con errori: verifica il registro.")
+        else:
+            self.view.status.setText("Completato correttamente.")
+
+        for title, items in (
+            ("Presenti solo sul server", comp["only_remote"]),
+            ("Presenti solo in locale", comp["only_local"]),
+            ("Hash differenti", comp["different"]),
+        ):
+            if items:
+                self.view.log.append("\\n" + title + ":")
+                self.view.log.append("\\n".join(items[:500]))
+
+    @Slot(str)
+    def on_failed(self, message):
+        self.view.start_button.setEnabled(True)
+        self.view.cancel_button.setEnabled(False)
+        first_line = message.splitlines()[0] if message else "Errore non specificato"
+        self.view.status.setText(f"Scansione non completata. {first_line}")
+        self.view.log.append("ERRORE:\n" + message)
+
+    @Slot()
+    def on_cancelled(self):
+        self.view.start_button.setEnabled(True)
+        self.view.cancel_button.setEnabled(False)
+        self.view.progress.setValue(0)
+        self.view.status.setText("Scansione annullata; risultati parziali eliminati.")
+        self.view.log.append(
+            "Scansione annullata. I risultati parziali sono stati eliminati dal database."
+        )
+        self.view.summary.setText("Scansione annullata.")

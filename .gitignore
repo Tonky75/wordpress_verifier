@@ -1,0 +1,37 @@
+# Ambienti virtuali Python
+.venv/
+venv/
+env/
+
+# File generati da Python
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Database e file SQLite locali
+*.sqlite
+*.sqlite3
+*.db
+*.db-journal
+*.sqlite-*
+*.sqlite3-*
+
+# Log e file temporanei
+*.log
+*.tmp
+*.swp
+*~
+
+# Cache e output di strumenti di sviluppo
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+build/
+dist/
+*.egg-info/
+
+# File generati dal sistema operativo
+.DS_Store
+Thumbs.db
