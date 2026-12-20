@@ -5,7 +5,7 @@ import threading
 import traceback
 import uuid
 from datetime import datetime, timezone
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 
 import paramiko
 from PySide6.QtCore import QThread, Signal
@@ -27,22 +27,26 @@ def local_inventory(root, check_cancelled):
     return result
 
 def remote_inventory(sftp, root, check_cancelled, report_directory):
-    result = []
+    """Yield remote files as they are discovered, without retaining the inventory."""
+    discovered = 0
+
     def walk(folder):
+        nonlocal discovered
         check_cancelled()
-        report_directory(folder, len(result))
-        for attr in sftp.listdir_attr(folder):
+        report_directory(folder, discovered)
+        for attr in sftp.listdir_iter(folder):
             check_cancelled()
             path = posixpath.join(folder, attr.filename)
             if attr.filename in (".", ".."):
                 continue
             mode = attr.st_mode
             if stat.S_ISDIR(mode):
-                walk(path)
+                yield from walk(path)
             elif stat.S_ISREG(mode):
-                result.append((path, attr))
-    walk(root)
-    return result
+                discovered += 1
+                yield path, attr
+
+    yield from walk(root)
 
 
 class ScanCancelled(Exception):
@@ -61,17 +65,25 @@ class ScanWorker(QThread):
         self._total = 1
         self._progress_base = 0
         self._progress_span = 99
+        self._indeterminate = False
+        self._discovered = 0
         self._lock = threading.Lock()
         self._phase = "Avvio worker"
         self._cancel_event = threading.Event()
         self._client_lock = threading.Lock()
         self._active_clients = []
+        self._hashing_clients = set()
+        self._inventory_client = None
         self._database = None
 
     def cancel(self):
         self._cancel_event.set()
         with self._client_lock:
-            clients = list(self._active_clients)
+            clients = [
+                client for client in self._active_clients
+                if client is self._inventory_client
+                or id(client) not in self._hashing_clients
+            ]
         for client in clients:
             try:
                 client.close()
@@ -82,7 +94,7 @@ class ScanWorker(QThread):
         if self._cancel_event.is_set():
             raise ScanCancelled("Scansione annullata dall'utente.")
 
-    def connect_ssh(self, report_phase=False):
+    def connect_ssh(self, report_phase=False, progress_value=40):
         cfg = self.config
         client = paramiko.SSHClient()
         with self._client_lock:
@@ -91,7 +103,7 @@ class ScanWorker(QThread):
             if report_phase:
                 self.set_phase(
                     f"Connessione SSH a {cfg['host']}:{cfg['port']} "
-                    "(DNS, rete, autenticazione)...", 40
+                    "(DNS, rete, autenticazione)...", progress_value
                 )
             client.load_system_host_keys()
             client.set_missing_host_key_policy(paramiko.RejectPolicy())
@@ -103,10 +115,14 @@ class ScanWorker(QThread):
             )
             self.check_cancelled()
             if report_phase:
-                self.set_phase("SSH connesso. Apertura del canale SFTP...", 40)
+                self.set_phase(
+                    "SSH connesso. Apertura del canale SFTP...", progress_value
+                )
             return client
-        except Exception:
+        except Exception as exc:
             self.release_client(client)
+            if self._cancel_event.is_set():
+                raise ScanCancelled("Scansione annullata dall'utente.") from exc
             raise
 
     def release_client(self, client):
@@ -131,29 +147,147 @@ class ScanWorker(QThread):
     def tick(self, label):
         with self._lock:
             self._done += 1
-            pct = min(
-                self._progress_base + self._progress_span,
-                self._progress_base + int(self._done * self._progress_span / self._total),
-            )
-            message = f"{label}: {self._done}/{self._total} file elaborati..."
+            if self._indeterminate:
+                pct = -1
+                message = (
+                    f"{label}: {self._done} completati, "
+                    f"{self._discovered} individuati..."
+                )
+            else:
+                pct = min(
+                    self._progress_base + self._progress_span,
+                    self._progress_base + int(self._done * self._progress_span / self._total),
+                )
+                message = f"{label}: {self._done}/{self._total} file elaborati..."
             self.progress.emit(pct, message)
+
+    def process_hashes(
+        self, items, hash_function, table, label, progress_base, progress_span,
+        total=None,
+    ):
+        """Hash with bounded parallel work and persist completed rows in batches."""
+        buffer_size = max(1, int(self.config["parallel"]) * 20)
+        self._done = 0
+        self._discovered = 0
+        self._total = max(1, total or 1)
+        self._progress_base = progress_base
+        self._progress_span = progress_span
+        self._indeterminate = total is None
+
+        iterator = iter(items)
+        pending = set()
+        rows = []
+        errors = []
+        successful = 0
+        discovered = 0
+        exhausted = False
+        total_reported = False
+        pipeline_error = None
+
+        def flush_rows():
+            if not rows:
+                return
+            count = len(rows)
+            self._database.insert_many(table, rows)
+            rows.clear()
+            if self._indeterminate:
+                pct = -1
+            else:
+                pct = min(
+                    progress_base + progress_span,
+                    progress_base + int(
+                        self._done * progress_span / self._total
+                    ),
+                )
+            side = "locale" if table == "local_files" else "remoto"
+            self.progress.emit(pct, f"Batch {side} salvato: {count} hash completi.")
+
+        with ThreadPoolExecutor(max_workers=self.config["parallel"]) as pool:
+            try:
+                while pending or not exhausted:
+                    if self._cancel_event.is_set():
+                        exhausted = True
+                        for future in pending:
+                            future.cancel()
+                    else:
+                        while not exhausted and len(pending) < buffer_size:
+                            if self._cancel_event.is_set():
+                                exhausted = True
+                                break
+                            try:
+                                item = next(iterator)
+                            except StopIteration:
+                                exhausted = True
+                                break
+                            except Exception as exc:
+                                if self._cancel_event.is_set():
+                                    exhausted = True
+                                    break
+                                pipeline_error = exc
+                                exhausted = True
+                                for future in pending:
+                                    future.cancel()
+                                break
+                            if self._cancel_event.is_set():
+                                exhausted = True
+                                break
+                            discovered += 1
+                            self._discovered = discovered
+                            pending.add(pool.submit(hash_function, item))
+
+                    if exhausted and not total_reported:
+                        total_reported = True
+                        if not self._cancel_event.is_set():
+                            self._total = max(1, total or discovered)
+                            self._indeterminate = False
+                            self.progress.emit(
+                                min(
+                                    progress_base + progress_span,
+                                    progress_base + int(
+                                        self._done * progress_span / self._total
+                                    ),
+                                ),
+                                f"Inventario {'interrotto' if pipeline_error else 'completato'}: "
+                                f"{discovered} file individuati.",
+                            )
+
+                    if not pending:
+                        break
+
+                    completed, pending = wait(pending, return_when=FIRST_COMPLETED)
+                    for future in completed:
+                        if future.cancelled():
+                            continue
+                        try:
+                            row = future.result()
+                        except ScanCancelled:
+                            if not self._cancel_event.is_set():
+                                errors.append("Calcolo hash interrotto.")
+                        except Exception as exc:
+                            errors.append(str(exc))
+                        else:
+                            rows.append(row)
+                            successful += 1
+                        self.tick(label)
+                        if len(rows) >= buffer_size:
+                            flush_rows()
+
+                flush_rows()
+                if pipeline_error is not None:
+                    raise pipeline_error
+            except Exception:
+                for future in pending:
+                    future.cancel()
+                raise
+
+        return successful, errors, discovered, self._cancel_event.is_set()
 
     def run(self):
         try:
             self._run_scan()
+        except ScanCancelled:
+            self.cancelled.emit()
         except Exception as exc:
-            if self._cancel_event.is_set() or isinstance(exc, ScanCancelled):
-                try:
-                    if self._database is not None:
-                        self._database.clear_files()
-                except Exception as cleanup_exc:
-                    self.failed.emit(
-                        f"Annullamento non riuscito a completare la pulizia del database: "
-                        f"{type(cleanup_exc).__name__}: {cleanup_exc}"
-                    )
-                else:
-                    self.cancelled.emit()
-                return
             details = traceback.format_exc()
             self.failed.emit(
                 f"Fase: {self._phase}\n"
@@ -185,15 +319,11 @@ class ScanWorker(QThread):
         local_paths = local_inventory(local_root, self.check_cancelled)
         self.set_phase(f"Inventario locale completato: {len(local_paths)} file trovati.")
 
-        self._total = max(1, len(local_paths))
-        self._done = 0
-        self._progress_base = 0
-        self._progress_span = 40
-
         def hash_local(path):
+            self.check_cancelled()
             st = os.stat(path, follow_symlinks=False)
             with open(path, "rb") as stream:
-                size, sha, crc = digest_stream(stream, self._cancel_event.is_set)
+                size, sha, crc = digest_stream(stream)
             rel = os.path.relpath(path, local_root)
             parent = os.path.dirname(rel)
             birth = getattr(st, "st_birthtime", None)
@@ -202,74 +332,29 @@ class ScanWorker(QThread):
                 size, iso_from_epoch(birth), iso_from_epoch(st.st_mtime), sha, crc
             )
 
-        def run_local():
-            rows = []
-            errors = []
-            with ThreadPoolExecutor(max_workers=cfg["parallel"]) as pool:
-                futures = [pool.submit(hash_local, p) for p in local_paths]
-                for future in as_completed(futures):
-                    if self._cancel_event.is_set():
-                        for pending in futures:
-                            pending.cancel()
-                        self.check_cancelled()
-                    try:
-                        rows.append(future.result())
-                    except Exception as exc:
-                        errors.append(str(exc))
-                    self.tick("Hash locale")
-            self.check_cancelled()
-            if rows:
-                db.insert_many("local_files", rows)
-            return len(rows), errors
-
         self.set_phase(f"Calcolo hash locali: {len(local_paths)} file...")
-        local_result = run_local()
+        local_result = self.process_hashes(
+            local_paths, hash_local, "local_files", "Hash locale", 0, 40,
+            total=len(local_paths),
+        )
         self.set_phase(
             f"Hash locali completati: {local_result[0]}/{len(local_paths)} file salvati nel database.",
             40,
         )
 
-        self.check_cancelled()
-        self.set_phase("Connessione SSH e lettura inventario remoto...", 40)
+        if local_result[3] or self._cancel_event.is_set():
+            self.cancelled.emit()
+            return
+
+        self.set_phase("Connessione SSH e scansione remota progressiva...", -1)
         # La chiave host deve già essere presente in known_hosts.
-        inv_client = self.connect_ssh(report_phase=True)
+        inv_client = self.connect_ssh(report_phase=True, progress_value=-1)
+        with self._client_lock:
+            self._inventory_client = inv_client
         inv_sftp = None
-        try:
-            self.set_phase("Apertura canale SFTP...", 40)
-            inv_sftp = inv_client.open_sftp()
-            inv_sftp.get_channel().settimeout(25)
-            self.set_phase(
-                f"Canale SFTP aperto. Lettura inventario di {cfg['remote_root']}...", 40
-            )
-
-            def report_remote_directory(folder, files_found):
-                self.check_cancelled()
-                self.set_phase(
-                    f"Directory SFTP: {folder} ({files_found} file trovati)", 40
-                )
-
-            remote_items = remote_inventory(
-                inv_sftp, cfg["remote_root"], self.check_cancelled,
-                report_remote_directory,
-            )
-        finally:
-            if inv_sftp is not None:
-                try:
-                    inv_sftp.close()
-                except Exception:
-                    pass
-            self.release_client(inv_client)
-
-        self.check_cancelled()
-        self.set_phase(f"Inventario remoto completato: {len(remote_items)} file trovati.", 40)
-        self._total = max(1, len(remote_items))
-        self._done = 0
-        self._progress_base = 40
-        self._progress_span = 59
-
-        remote_thread_state = threading.local()
         remote_clients = []
         remote_clients_lock = threading.Lock()
+        remote_thread_state = threading.local()
 
         def hash_remote(item):
             self.check_cancelled()
@@ -279,6 +364,7 @@ class ScanWorker(QThread):
                 try:
                     sftp = client.open_sftp()
                     sftp.get_channel().settimeout(25)
+                    self.check_cancelled()
                 except Exception:
                     self.release_client(client)
                     raise
@@ -287,48 +373,72 @@ class ScanWorker(QThread):
                 with remote_clients_lock:
                     remote_clients.append((client, sftp))
             sftp = remote_thread_state.sftp
-            attr = sftp.stat(path)
+            self.check_cancelled()
             with sftp.open(path, "rb") as stream:
-                size, sha, crc = digest_stream(stream, self._cancel_event.is_set)
+                with self._client_lock:
+                    self._hashing_clients.add(id(remote_thread_state.client))
+                try:
+                    size, sha, crc = digest_stream(stream)
+                finally:
+                    with self._client_lock:
+                        self._hashing_clients.discard(id(remote_thread_state.client))
             rel = posixpath.relpath(path, cfg["remote_root"])
             parent = posixpath.dirname(rel)
             if parent == ".":
                 parent = ""
             return (
                 scan_id, timestamp, parent, posixpath.basename(path), path,
-                size, None, iso_from_epoch(attr.st_mtime), sha, crc
+                size, None, iso_from_epoch(listed_attr.st_mtime), sha, crc
             )
 
-        def run_remote():
-            rows = []
-            errors = []
-            try:
-                with ThreadPoolExecutor(max_workers=cfg["parallel"]) as pool:
-                    futures = [pool.submit(hash_remote, item) for item in remote_items]
-                    for future in as_completed(futures):
-                        if self._cancel_event.is_set():
-                            for pending in futures:
-                                pending.cancel()
-                            self.check_cancelled()
-                        try:
-                            rows.append(future.result())
-                        except Exception as exc:
-                            errors.append(str(exc))
-                        self.tick("Hash remoto SFTP")
-            finally:
-                for client, sftp in remote_clients:
-                    try:
-                        sftp.close()
-                    except Exception:
-                        pass
-                    self.release_client(client)
+        try:
             self.check_cancelled()
-            if rows:
-                db.insert_many("remote_files", rows)
-            return len(rows), errors
+            self.set_phase("Apertura canale SFTP...", -1)
+            try:
+                inv_sftp = inv_client.open_sftp()
+            except Exception as exc:
+                if self._cancel_event.is_set():
+                    raise ScanCancelled("Scansione annullata dall'utente.") from exc
+                raise
+            inv_sftp.get_channel().settimeout(25)
+            self.set_phase(
+                f"Canale SFTP aperto. Inventario e hash di "
+                f"{cfg['remote_root']}...", -1
+            )
 
-        self.set_phase(f"Calcolo hash remoti: {len(remote_items)} file...", 40)
-        remote_result = run_remote()
+            def report_remote_directory(folder, files_found):
+                self.check_cancelled()
+                self.set_phase(
+                    f"Directory SFTP: {folder} ({files_found} file individuati)", -1
+                )
+
+            remote_items = remote_inventory(
+                inv_sftp, cfg["remote_root"], self.check_cancelled,
+                report_remote_directory,
+            )
+            remote_result = self.process_hashes(
+                remote_items, hash_remote, "remote_files", "Hash remoto SFTP",
+                40, 59,
+            )
+        finally:
+            if inv_sftp is not None:
+                try:
+                    inv_sftp.close()
+                except Exception:
+                    pass
+            with self._client_lock:
+                self._inventory_client = None
+            self.release_client(inv_client)
+            for client, sftp in remote_clients:
+                try:
+                    sftp.close()
+                except Exception:
+                    pass
+                self.release_client(client)
+
+        if remote_result[3] or self._cancel_event.is_set():
+            self.cancelled.emit()
+            return
 
         self.check_cancelled()
         self.set_phase("Confronto dei risultati nel database...", 99)

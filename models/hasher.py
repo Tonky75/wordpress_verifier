@@ -4,13 +4,11 @@ from datetime import datetime, timezone
 
 CHUNK_SIZE = 1024 * 1024
 
-def digest_stream(stream, should_cancel=None):
+def digest_stream(stream):
     sha = hashlib.sha256()
     crc = 0
     size = 0
     while True:
-        if should_cancel is not None and should_cancel():
-            raise InterruptedError("Calcolo hash interrotto.")
         chunk = stream.read(CHUNK_SIZE)
         if not chunk:
             break

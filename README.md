@@ -39,7 +39,15 @@ Vengono create due tabelle con la stessa struttura:
 - `remote_files`
 - `local_files`
 
-Ogni esecuzione riceve un `scan_id`; le scansioni precedenti restano conservate.
+All'avvio di una scansione vengono svuotate entrambe le tabelle: il database conserva
+solo i risultati dell'esecuzione corrente. Gli hash completati vengono scritti in batch
+man mano che il lavoro procede; la dimensione del batch è pari a 20 volte il numero
+di operazioni parallele configurato.
+
+Con **Annulla** si interrompe la scoperta e l'accodamento di nuovi file. Gli hash già
+in elaborazione terminano e i risultati completi nel buffer vengono scritti nel database.
+I file non ancora elaborati non vengono registrati.
+
 Il campo `creation_date` remoto è NULL: il protocollo SFTP standard non espone in modo portabile la data di creazione. Anche su Linux, `ctime` non equivale alla data di creazione.
 
 ## Hash
@@ -47,7 +55,7 @@ Il campo `creation_date` remoto è NULL: il protocollo SFTP standard non espone 
 - CRC32: controllo aggiuntivo rapido, non crittografico.
 
 ## Note operative e limiti della prima versione
-- Gli hash remoti sono calcolati leggendo i file tramite SFTP; non vengono salvati in una cartella temporanea.
+- L'inventario remoto viene attraversato progressivamente e gli hash sono calcolati leggendo i file tramite SFTP; non vengono salvati in una cartella temporanea.
 - Il server viene verificato tramite `known_hosts`; non viene accettata automaticamente una host key sconosciuta.
 - La prima scansione può essere lunga, soprattutto per `wp-content` e per connessioni con banda limitata.
 - Il numero di operazioni parallele si applica ai file. Aumentarlo troppo può sovraccaricare il server o la connessione.

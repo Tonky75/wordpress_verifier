@@ -52,7 +52,12 @@ class MainController(QObject):
 
     @Slot(int, str)
     def on_progress(self, value, message):
-        self.view.progress.setValue(value)
+        if value < 0:
+            self.view.progress.setRange(0, 0)
+        else:
+            if self.view.progress.maximum() == 0:
+                self.view.progress.setRange(0, 100)
+            self.view.progress.setValue(value)
         self.view.status.setText(message)
         if not message.startswith((
             "Hash locale:", "Hash remoto SFTP:", "Directory SFTP:"
@@ -65,6 +70,8 @@ class MainController(QObject):
     def on_completed(self, result):
         self.view.start_button.setEnabled(True)
         self.view.cancel_button.setEnabled(False)
+        if self.view.progress.maximum() == 0:
+            self.view.progress.setRange(0, 100)
         comp = result["comparison"]
         summary = (
             f"Scansione: {result['scan_id']}\\n"
@@ -97,6 +104,8 @@ class MainController(QObject):
     def on_failed(self, message):
         self.view.start_button.setEnabled(True)
         self.view.cancel_button.setEnabled(False)
+        if self.view.progress.maximum() == 0:
+            self.view.progress.setRange(0, 100)
         first_line = message.splitlines()[0] if message else "Errore non specificato"
         self.view.status.setText(f"Scansione non completata. {first_line}")
         self.view.log.append("ERRORE:\n" + message)
@@ -105,9 +114,14 @@ class MainController(QObject):
     def on_cancelled(self):
         self.view.start_button.setEnabled(True)
         self.view.cancel_button.setEnabled(False)
+        if self.view.progress.maximum() == 0:
+            self.view.progress.setRange(0, 100)
         self.view.progress.setValue(0)
-        self.view.status.setText("Scansione annullata; risultati parziali eliminati.")
+        self.view.status.setText(
+            "Scansione annullata; hash completati salvati nel database."
+        )
         self.view.log.append(
-            "Scansione annullata. I risultati parziali sono stati eliminati dal database."
+            "Scansione annullata. I file in elaborazione sono terminati e "
+            "il buffer dei risultati completi è stato scritto nel database."
         )
         self.view.summary.setText("Scansione annullata.")
