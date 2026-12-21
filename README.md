@@ -41,12 +41,15 @@ Vengono create due tabelle con la stessa struttura:
 
 All'avvio di una scansione vengono svuotate entrambe le tabelle: il database conserva
 solo i risultati dell'esecuzione corrente. Gli hash completati vengono scritti in batch
-man mano che il lavoro procede; la dimensione del batch è pari a 20 volte il numero
-di operazioni parallele configurato.
+man mano che il lavoro procede; il batch viene svuotato al raggiungimento di 20 volte
+il numero di operazioni parallele configurato e anche quando la sorgente termina o si
+interrompe.
 
-Con **Annulla** si interrompe la scoperta e l'accodamento di nuovi file. Gli hash già
-in elaborazione terminano e i risultati completi nel buffer vengono scritti nel database.
-I file non ancora elaborati non vengono registrati.
+Con **Annulla** si interrompe la scoperta di nuovi file e l'hashing in corso; le
+connessioni SFTP vengono chiuse per sbloccare eventuali letture ferme. I risultati
+completi nel buffer vengono scritti nel database, mentre gli hash parziali vengono
+scartati. Chiudendo la finestra si richiede lo stesso annullamento e si attende la
+terminazione del worker prima di uscire.
 
 Il campo `creation_date` remoto è NULL: il protocollo SFTP standard non espone in modo portabile la data di creazione. Anche su Linux, `ctime` non equivale alla data di creazione.
 
@@ -56,6 +59,9 @@ Il campo `creation_date` remoto è NULL: il protocollo SFTP standard non espone 
 
 ## Note operative e limiti della prima versione
 - L'inventario remoto viene attraversato progressivamente e gli hash sono calcolati leggendo i file tramite SFTP; non vengono salvati in una cartella temporanea.
+- Le directory SFTP vengono enumerate con una richiesta READDIR alla volta per compatibilità con il server e timeout di canale di 120 secondi; gli errori d'inventario indicano la directory coinvolta.
+- I contenuti remoti vengono letti in finestre SFTP pipelined da 4 MiB anche per i file grandi; le richieste in volo sono ripartite fra i worker per contenere il carico sul server.
+- I link simbolici sono esclusi da entrambi gli inventari. Gli errori di lettura locale interrompono la scansione invece di produrre confronti incompleti.
 - Il server viene verificato tramite `known_hosts`; non viene accettata automaticamente una host key sconosciuta.
 - La prima scansione può essere lunga, soprattutto per `wp-content` e per connessioni con banda limitata.
 - Il numero di operazioni parallele si applica ai file. Aumentarlo troppo può sovraccaricare il server o la connessione.

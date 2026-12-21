@@ -7,6 +7,7 @@ def main():
     app = QApplication(sys.argv)
     window = MainWindow()
     controller = MainController(window)
+    app.aboutToQuit.connect(controller.shutdown)
     window.show()
     sys.exit(app.exec())
 

@@ -7,19 +7,52 @@ class MainController(QObject):
         super().__init__(view)
         self.view = view
         self.worker = None
+        self._scan_active = False
+        self._closing = False
         self._last_phase_message = None
         self.view.start_button.clicked.connect(self.start_scan)
         self.view.cancel_button.clicked.connect(self.cancel_scan)
+        self.view.close_requested.connect(self.request_close)
 
     def cancel_scan(self):
-        if self.worker and self.worker.isRunning():
+        if self.worker and self._scan_active:
             self.view.cancel_button.setEnabled(False)
             self.view.status.setText("Annullamento in corso...")
             self.view.log.append("Richiesta di annullamento inviata.")
             self.worker.cancel()
 
+    @Slot()
+    def request_close(self):
+        if self._closing:
+            return
+        if not self._scan_active or self.worker is None:
+            self.view.allow_close()
+            return
+
+        self._closing = True
+        self.view.start_button.setEnabled(False)
+        self.view.cancel_button.setEnabled(False)
+        self.view.status.setText("Annullamento scansione per chiusura...")
+        self.view.log.append("Chiusura richiesta: annullamento della scansione.")
+        self.worker.cancel()
+
+    @Slot()
+    def on_worker_finished(self):
+        self._scan_active = False
+        if self._closing:
+            self.worker.wait()
+            self.view.allow_close()
+            self.view.close()
+
+    @Slot()
+    def shutdown(self):
+        if self.worker and self._scan_active:
+            self.worker.cancel()
+            self.worker.wait()
+            self._scan_active = False
+
     def start_scan(self):
-        if self.worker and self.worker.isRunning():
+        if self._scan_active or (self.worker and self.worker.isRunning()):
             return
         cfg = {
             "host": self.view.host.text().strip(),
@@ -48,10 +81,14 @@ class MainController(QObject):
         self.worker.completed.connect(self.on_completed)
         self.worker.failed.connect(self.on_failed)
         self.worker.cancelled.connect(self.on_cancelled)
+        self.worker.finished.connect(self.on_worker_finished)
+        self._scan_active = True
         self.worker.start()
 
     @Slot(int, str)
     def on_progress(self, value, message):
+        if self._closing:
+            return
         if value < 0:
             self.view.progress.setRange(0, 0)
         else:
@@ -68,23 +105,25 @@ class MainController(QObject):
 
     @Slot(object)
     def on_completed(self, result):
+        if self._closing:
+            return
         self.view.start_button.setEnabled(True)
         self.view.cancel_button.setEnabled(False)
         if self.view.progress.maximum() == 0:
             self.view.progress.setRange(0, 100)
         comp = result["comparison"]
         summary = (
-            f"Scansione: {result['scan_id']}\\n"
-            f"File elaborati: {result['local_ok']} locali, {result['remote_ok']} remoti.\\n"
-            f"Identici (SHA-256): {comp['identical']}\\n"
-            f"Solo remoti: {len(comp['only_remote'])}\\n"
-            f"Solo locali: {len(comp['only_local'])}\\n"
+            f"Scansione: {result['scan_id']}\n"
+            f"File elaborati: {result['local_ok']} locali, {result['remote_ok']} remoti.\n"
+            f"Identici (SHA-256): {comp['identical']}\n"
+            f"Solo remoti: {len(comp['only_remote'])}\n"
+            f"Solo locali: {len(comp['only_local'])}\n"
             f"Hash differenti: {len(comp['different'])}"
         )
         self.view.summary.setText(summary)
         self.view.log.append(summary)
         if result["local_errors"] or result["remote_errors"]:
-            self.view.log.append("\\nERRORI:")
+            self.view.log.append("\nERRORI:")
             for error in result["local_errors"][:30] + result["remote_errors"][:30]:
                 self.view.log.append(error)
             self.view.status.setText("Completato con errori: verifica il registro.")
@@ -97,11 +136,13 @@ class MainController(QObject):
             ("Hash differenti", comp["different"]),
         ):
             if items:
-                self.view.log.append("\\n" + title + ":")
-                self.view.log.append("\\n".join(items[:500]))
+                self.view.log.append("\n" + title + ":")
+                self.view.log.append("\n".join(items[:500]))
 
     @Slot(str)
     def on_failed(self, message):
+        if self._closing:
+            return
         self.view.start_button.setEnabled(True)
         self.view.cancel_button.setEnabled(False)
         if self.view.progress.maximum() == 0:
@@ -112,16 +153,18 @@ class MainController(QObject):
 
     @Slot()
     def on_cancelled(self):
+        if self._closing:
+            return
         self.view.start_button.setEnabled(True)
         self.view.cancel_button.setEnabled(False)
         if self.view.progress.maximum() == 0:
             self.view.progress.setRange(0, 100)
         self.view.progress.setValue(0)
         self.view.status.setText(
-            "Scansione annullata; hash completati salvati nel database."
+            "Scansione annullata; hash completi salvati nel database."
         )
         self.view.log.append(
-            "Scansione annullata. I file in elaborazione sono terminati e "
-            "il buffer dei risultati completi è stato scritto nel database."
+            "Scansione annullata. Gli hash in corso sono stati interrotti; "
+            "i risultati completi nel buffer sono stati salvati nel database."
         )
         self.view.summary.setText("Scansione annullata.")

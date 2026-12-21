@@ -11,19 +11,35 @@ import paramiko
 from PySide6.QtCore import QThread, Signal
 
 from models.database import Database
-from models.hasher import digest_stream, iso_from_epoch
+from models.hasher import (
+    SFTP_MAX_CONCURRENT_REQUESTS,
+    digest_sftp_stream,
+    digest_stream,
+    iso_from_epoch,
+)
+
+SFTP_CHANNEL_TIMEOUT = 120
+SFTP_LIST_READ_AHEADS = 1
 
 def now_iso():
     return datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds")
 
 def local_inventory(root, check_cancelled):
     result = []
-    for current, dirs, names in os.walk(root):
+
+    def raise_walk_error(error):
+        raise error
+
+    for current, dirs, names in os.walk(root, onerror=raise_walk_error):
         check_cancelled()
-        dirs.sort()
-        names.sort()
-        for name in names:
-            result.append(os.path.join(current, name))
+        dirs[:] = sorted(
+            name for name in dirs
+            if not os.path.islink(os.path.join(current, name))
+        )
+        for name in sorted(names):
+            path = os.path.join(current, name)
+            if stat.S_ISREG(os.stat(path, follow_symlinks=False).st_mode):
+                result.append(path)
     return result
 
 def remote_inventory(sftp, root, check_cancelled, report_directory):
@@ -34,8 +50,25 @@ def remote_inventory(sftp, root, check_cancelled, report_directory):
         nonlocal discovered
         check_cancelled()
         report_directory(folder, discovered)
-        for attr in sftp.listdir_iter(folder):
+        entries = iter(sftp.listdir_iter(
+            folder, read_aheads=SFTP_LIST_READ_AHEADS
+        ))
+        while True:
             check_cancelled()
+            try:
+                attr = next(entries)
+            except StopIteration:
+                break
+            except TimeoutError as exc:
+                raise TimeoutError(
+                    f"Timeout durante l'elenco della directory SFTP {folder!r} "
+                    f"dopo {SFTP_CHANNEL_TIMEOUT} secondi."
+                ) from exc
+            except Exception as exc:
+                raise RuntimeError(
+                    f"Errore durante l'elenco della directory SFTP {folder!r}: "
+                    f"{type(exc).__name__}: {exc}"
+                ) from exc
             path = posixpath.join(folder, attr.filename)
             if attr.filename in (".", ".."):
                 continue
@@ -72,18 +105,12 @@ class ScanWorker(QThread):
         self._cancel_event = threading.Event()
         self._client_lock = threading.Lock()
         self._active_clients = []
-        self._hashing_clients = set()
-        self._inventory_client = None
         self._database = None
 
     def cancel(self):
         self._cancel_event.set()
         with self._client_lock:
-            clients = [
-                client for client in self._active_clients
-                if client is self._inventory_client
-                or id(client) not in self._hashing_clients
-            ]
+            clients = list(self._active_clients)
         for client in clients:
             try:
                 client.close()
@@ -95,11 +122,13 @@ class ScanWorker(QThread):
             raise ScanCancelled("Scansione annullata dall'utente.")
 
     def connect_ssh(self, report_phase=False, progress_value=40):
+        self.check_cancelled()
         cfg = self.config
         client = paramiko.SSHClient()
         with self._client_lock:
             self._active_clients.append(client)
         try:
+            self.check_cancelled()
             if report_phase:
                 self.set_phase(
                     f"Connessione SSH a {cfg['host']}:{cfg['port']} "
@@ -225,6 +254,12 @@ class ScanWorker(QThread):
                                     break
                                 pipeline_error = exc
                                 exhausted = True
+                                self.set_phase(
+                                    f"Errore durante l'inventario remoto: "
+                                    f"{type(exc).__name__}: {exc}. "
+                                    "Attendo gli hash già avviati...",
+                                    -1 if self._indeterminate else progress_base,
+                                )
                                 for future in pending:
                                     future.cancel()
                                 break
@@ -322,8 +357,10 @@ class ScanWorker(QThread):
         def hash_local(path):
             self.check_cancelled()
             st = os.stat(path, follow_symlinks=False)
+            if not stat.S_ISREG(st.st_mode):
+                raise OSError(f"Il file locale non è più un file regolare: {path}")
             with open(path, "rb") as stream:
-                size, sha, crc = digest_stream(stream)
+                size, sha, crc = digest_stream(stream, self.check_cancelled)
             rel = os.path.relpath(path, local_root)
             parent = os.path.dirname(rel)
             birth = getattr(st, "st_birthtime", None)
@@ -349,8 +386,6 @@ class ScanWorker(QThread):
         self.set_phase("Connessione SSH e scansione remota progressiva...", -1)
         # La chiave host deve già essere presente in known_hosts.
         inv_client = self.connect_ssh(report_phase=True, progress_value=-1)
-        with self._client_lock:
-            self._inventory_client = inv_client
         inv_sftp = None
         remote_clients = []
         remote_clients_lock = threading.Lock()
@@ -363,7 +398,7 @@ class ScanWorker(QThread):
                 client = self.connect_ssh()
                 try:
                     sftp = client.open_sftp()
-                    sftp.get_channel().settimeout(25)
+                    sftp.get_channel().settimeout(SFTP_CHANNEL_TIMEOUT)
                     self.check_cancelled()
                 except Exception:
                     self.release_client(client)
@@ -375,13 +410,20 @@ class ScanWorker(QThread):
             sftp = remote_thread_state.sftp
             self.check_cancelled()
             with sftp.open(path, "rb") as stream:
-                with self._client_lock:
-                    self._hashing_clients.add(id(remote_thread_state.client))
-                try:
-                    size, sha, crc = digest_stream(stream)
-                finally:
-                    with self._client_lock:
-                        self._hashing_clients.discard(id(remote_thread_state.client))
+                if listed_attr.st_size is None or listed_attr.st_size < 0:
+                    size, sha, crc = digest_stream(
+                        stream, self.check_cancelled
+                    )
+                else:
+                    size, sha, crc = digest_sftp_stream(
+                        stream,
+                        listed_attr.st_size,
+                        self.check_cancelled,
+                        max_concurrent_requests=max(
+                            1,
+                            SFTP_MAX_CONCURRENT_REQUESTS // self.config["parallel"],
+                        ),
+                    )
             rel = posixpath.relpath(path, cfg["remote_root"])
             parent = posixpath.dirname(rel)
             if parent == ".":
@@ -400,7 +442,7 @@ class ScanWorker(QThread):
                 if self._cancel_event.is_set():
                     raise ScanCancelled("Scansione annullata dall'utente.") from exc
                 raise
-            inv_sftp.get_channel().settimeout(25)
+            inv_sftp.get_channel().settimeout(SFTP_CHANNEL_TIMEOUT)
             self.set_phase(
                 f"Canale SFTP aperto. Inventario e hash di "
                 f"{cfg['remote_root']}...", -1
@@ -426,8 +468,6 @@ class ScanWorker(QThread):
                     inv_sftp.close()
                 except Exception:
                     pass
-            with self._client_lock:
-                self._inventory_client = None
             self.release_client(inv_client)
             for client, sftp in remote_clients:
                 try:

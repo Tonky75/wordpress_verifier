@@ -1,15 +1,19 @@
 from pathlib import Path
 
+from PySide6.QtCore import Signal
+from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import (
     QMainWindow, QWidget, QVBoxLayout, QFormLayout, QLineEdit,
     QSpinBox, QPushButton, QProgressBar, QLabel, QTextEdit, QFileDialog,
     QHBoxLayout
 )
-from PySide6.QtGui import QIcon
 
 class MainWindow(QMainWindow):
+    close_requested = Signal()
+
     def __init__(self):
         super().__init__()
+        self._allow_close = False
         self.setWindowTitle("WordPress Backup Verifier")
         icon_path = Path(__file__).resolve().parent.parent / "assets" / "app_icon.svg"
         self.setWindowIcon(QIcon(str(icon_path)))
@@ -64,6 +68,20 @@ class MainWindow(QMainWindow):
         self.log = QTextEdit()
         self.log.setReadOnly(True)
         layout.addWidget(self.log)
+
+    def allow_close(self):
+        self._allow_close = True
+
+    def closeEvent(self, event):
+        if self._allow_close:
+            event.accept()
+            return
+
+        self.close_requested.emit()
+        if self._allow_close:
+            event.accept()
+        else:
+            event.ignore()
 
     def _browse_row(self, line_edit, kind):
         row = QWidget()
