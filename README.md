@@ -12,6 +12,7 @@ Applicazione desktop Python per confrontare una copia WordPress locale con una d
 - Python 3.10+
 - PySide6
 - Paramiko
+- openpyxl (esportazione dei rapporti Excel)
 - Server SFTP raggiungibile con autenticazione a chiave SSH
 - Host key del server già presente in `~/.ssh/known_hosts`
 
@@ -31,8 +32,12 @@ Se il pacchetto PySide6 non è installato, installarlo nel virtual environment c
 1. Verificare server, utente, chiave privata e directory `/blog`.
 2. Verificare il percorso locale del backup.
 3. Scegliere il numero di operazioni parallele (iniziare con 4).
-4. Avviare la scansione.
-5. Consultare il riepilogo e il registro delle differenze.
+4. Avviare la scansione. Al termine vengono confrontati i dati e generato
+   automaticamente un rapporto Excel accanto al database.
+5. In alternativa, usare **Confronta database / Esporta Excel** per confrontare
+   l'ultima scansione salvata senza ripetere l'accesso SFTP; il pulsante richiede
+   un database esistente e permette di scegliere il percorso del rapporto.
+6. Consultare il riepilogo, il registro delle differenze e il rapporto `.xlsx`.
 
 ## Database
 Vengono create due tabelle con la stessa struttura:
@@ -65,5 +70,7 @@ Il campo `creation_date` remoto è NULL: il protocollo SFTP standard non espone 
 - Il server viene verificato tramite `known_hosts`; non viene accettata automaticamente una host key sconosciuta.
 - La prima scansione può essere lunga, soprattutto per `wp-content` e per connessioni con banda limitata.
 - Il numero di operazioni parallele si applica ai file. Aumentarlo troppo può sovraccaricare il server o la connessione.
-- La versione iniziale registra i risultati e mostra le differenze nella finestra. Non modifica né sincronizza i file.
+- Il rapporto Excel contiene un riepilogo e un foglio con tutti i file mancanti
+  o differenti, includendo dimensione, date disponibili, SHA-256 e CRC32 di
+  entrambi i lati. Non modifica né sincronizza i file.
 - Per una scansione affidabile, evitare di modificare WordPress mentre il controllo è in corso.

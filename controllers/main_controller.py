@@ -1,5 +1,8 @@
+from pathlib import Path
+
 from PySide6.QtCore import QObject, Slot
 
+from workers.comparison_worker import ComparisonWorker
 from workers.scan_worker import ScanWorker
 
 class MainController(QObject):
@@ -7,42 +10,72 @@ class MainController(QObject):
         super().__init__(view)
         self.view = view
         self.worker = None
+        self.comparison_worker = None
         self._scan_active = False
+        self._comparison_active = False
         self._closing = False
         self._last_phase_message = None
         self.view.start_button.clicked.connect(self.start_scan)
+        self.view.compare_button.clicked.connect(self.start_comparison)
         self.view.cancel_button.clicked.connect(self.cancel_scan)
         self.view.close_requested.connect(self.request_close)
 
     def cancel_scan(self):
-        if self.worker and self._scan_active:
+        if self._scan_active and self.worker:
+            worker = self.worker
+            operation = "scansione"
+        elif self._comparison_active and self.comparison_worker:
+            worker = self.comparison_worker
+            operation = "confronto"
+        else:
+            return
+        if worker:
             self.view.cancel_button.setEnabled(False)
             self.view.status.setText("Annullamento in corso...")
-            self.view.log.append("Richiesta di annullamento inviata.")
-            self.worker.cancel()
+            self.view.log.append(f"Richiesta di annullamento {operation} inviata.")
+            worker.cancel()
 
     @Slot()
     def request_close(self):
         if self._closing:
             return
-        if not self._scan_active or self.worker is None:
+        if not self._scan_active and not self._comparison_active:
             self.view.allow_close()
             return
 
         self._closing = True
         self.view.start_button.setEnabled(False)
+        self.view.compare_button.setEnabled(False)
         self.view.cancel_button.setEnabled(False)
-        self.view.status.setText("Annullamento scansione per chiusura...")
-        self.view.log.append("Chiusura richiesta: annullamento della scansione.")
-        self.worker.cancel()
+        self.view.status.setText("Annullamento operazione per chiusura...")
+        self.view.log.append("Chiusura richiesta: annullamento dell'operazione.")
+        if self.worker and self._scan_active:
+            self.worker.cancel()
+        if self.comparison_worker and self._comparison_active:
+            self.comparison_worker.cancel()
 
     @Slot()
     def on_worker_finished(self):
         self._scan_active = False
-        if self._closing:
-            self.worker.wait()
+        self._finish_close_if_ready()
+
+    @Slot()
+    def on_comparison_worker_finished(self):
+        self._comparison_active = False
+        self._finish_close_if_ready()
+
+    def _finish_close_if_ready(self):
+        if self._closing and not self._scan_active and not self._comparison_active:
+            if self.worker:
+                self.worker.wait()
+            if self.comparison_worker:
+                self.comparison_worker.wait()
             self.view.allow_close()
             self.view.close()
+        elif not self._closing:
+            self.view.start_button.setEnabled(True)
+            self.view.compare_button.setEnabled(True)
+            self.view.cancel_button.setEnabled(False)
 
     @Slot()
     def shutdown(self):
@@ -50,9 +83,13 @@ class MainController(QObject):
             self.worker.cancel()
             self.worker.wait()
             self._scan_active = False
+        if self.comparison_worker and self._comparison_active:
+            self.comparison_worker.cancel()
+            self.comparison_worker.wait()
+            self._comparison_active = False
 
     def start_scan(self):
-        if self._scan_active or (self.worker and self.worker.isRunning()):
+        if self._scan_active or self._comparison_active:
             return
         cfg = {
             "host": self.view.host.text().strip(),
@@ -70,6 +107,7 @@ class MainController(QObject):
             return
 
         self.view.start_button.setEnabled(False)
+        self.view.compare_button.setEnabled(False)
         self.view.cancel_button.setEnabled(True)
         self.view.progress.setValue(0)
         self.view.log.clear()
@@ -84,6 +122,46 @@ class MainController(QObject):
         self.worker.finished.connect(self.on_worker_finished)
         self._scan_active = True
         self.worker.start()
+
+    def start_comparison(self):
+        if self._scan_active or self._comparison_active:
+            return
+        database_path = Path(self.view.database.text().strip()).expanduser()
+        if not database_path.is_file():
+            message = f"Database non trovato: {database_path}"
+            self.view.status.setText(message)
+            self.view.log.append(message)
+            self.view.show_warning("Database non trovato", message)
+            return
+
+        default_report = database_path.with_name(
+            f"{database_path.stem}_confronto.xlsx"
+        )
+        output_path = self.view.choose_report_path(default_report)
+        if not output_path:
+            return
+        if Path(output_path).suffix.lower() != ".xlsx":
+            output_path = f"{output_path}.xlsx"
+
+        self.view.start_button.setEnabled(False)
+        self.view.compare_button.setEnabled(False)
+        self.view.cancel_button.setEnabled(True)
+        self.view.progress.setValue(0)
+        self.view.log.clear()
+        self._last_phase_message = None
+        self.view.summary.setText("Confronto in corso...")
+        self.view.status.setText("Avvio confronto...")
+
+        self.comparison_worker = ComparisonWorker(database_path, output_path)
+        self.comparison_worker.progress.connect(self.on_progress)
+        self.comparison_worker.completed.connect(self.on_comparison_completed)
+        self.comparison_worker.failed.connect(self.on_comparison_failed)
+        self.comparison_worker.cancelled.connect(self.on_comparison_cancelled)
+        self.comparison_worker.finished.connect(
+            self.on_comparison_worker_finished
+        )
+        self._comparison_active = True
+        self.comparison_worker.start()
 
     @Slot(int, str)
     def on_progress(self, value, message):
@@ -122,6 +200,7 @@ class MainController(QObject):
         )
         self.view.summary.setText(summary)
         self.view.log.append(summary)
+        self.view.log.append(f"Rapporto Excel: {result['report_path']}")
         if result["local_errors"] or result["remote_errors"]:
             self.view.log.append("\nERRORI:")
             for error in result["local_errors"][:30] + result["remote_errors"][:30]:
@@ -139,11 +218,52 @@ class MainController(QObject):
                 self.view.log.append("\n" + title + ":")
                 self.view.log.append("\n".join(items[:500]))
 
+    @Slot(object)
+    def on_comparison_completed(self, result):
+        if self._closing:
+            return
+        comparison = result["comparison"]
+        summary = (
+            f"Confronto database: scansione {result['scan_id']}\n"
+            f"File remoti: {comparison['remote_count']}; "
+            f"file locali: {comparison['local_count']}.\n"
+            f"Identici: {comparison['identical']}; "
+            f"solo remoti: {len(comparison['only_remote'])}; "
+            f"solo locali: {len(comparison['only_local'])}; "
+            f"differenti: {len(comparison['different'])}.\n"
+            f"Rapporto Excel: {result['report_path']}"
+        )
+        self.view.summary.setText(summary)
+        self.view.log.append(summary)
+        self.view.status.setText("Confronto e rapporto Excel completati.")
+
+    @Slot(str)
+    def on_comparison_failed(self, message):
+        if self._closing:
+            return
+        if self.view.progress.maximum() == 0:
+            self.view.progress.setRange(0, 100)
+        first_line = message.splitlines()[0] if message else "Errore non specificato"
+        self.view.status.setText(f"Confronto non completato. {first_line}")
+        self.view.log.append("ERRORE:\n" + message)
+
+    @Slot()
+    def on_comparison_cancelled(self):
+        if self._closing:
+            return
+        if self.view.progress.maximum() == 0:
+            self.view.progress.setRange(0, 100)
+        self.view.progress.setValue(0)
+        self.view.status.setText("Confronto annullato.")
+        self.view.log.append("Confronto annullato.")
+        self.view.summary.setText("Confronto annullato.")
+
     @Slot(str)
     def on_failed(self, message):
         if self._closing:
             return
         self.view.start_button.setEnabled(True)
+        self.view.compare_button.setEnabled(True)
         self.view.cancel_button.setEnabled(False)
         if self.view.progress.maximum() == 0:
             self.view.progress.setRange(0, 100)
@@ -156,6 +276,7 @@ class MainController(QObject):
         if self._closing:
             return
         self.view.start_button.setEnabled(True)
+        self.view.compare_button.setEnabled(True)
         self.view.cancel_button.setEnabled(False)
         if self.view.progress.maximum() == 0:
             self.view.progress.setRange(0, 100)

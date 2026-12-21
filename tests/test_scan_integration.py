@@ -1,9 +1,12 @@
+import os
 import stat
 import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
+
+from openpyxl import load_workbook
 
 from workers.scan_worker import ScanWorker
 
@@ -87,7 +90,9 @@ class ScanIntegrationTests(unittest.TestCase):
             root = Path(directory)
             local_root = root / "local"
             local_root.mkdir()
-            (local_root / "site.txt").write_bytes(content)
+            local_file = local_root / "site.txt"
+            local_file.write_bytes(content)
+            os.utime(local_file, (1_700_000_000, 1_700_000_000))
             key_file = root / "key"
             key_file.touch()
             database_file = root / "scan.sqlite3"
@@ -116,6 +121,14 @@ class ScanIntegrationTests(unittest.TestCase):
             self.assertEqual(results[0]["comparison"]["only_remote"], [])
             self.assertEqual(results[0]["comparison"]["only_local"], [])
             self.assertEqual(results[0]["comparison"]["different"], [])
+            report_path = Path(results[0]["report_path"])
+            self.assertTrue(report_path.is_file())
+            workbook = load_workbook(report_path, read_only=True, data_only=True)
+            self.addCleanup(workbook.close)
+            self.assertEqual(
+                workbook["Riepilogo"]["B6"].value,
+                1,
+            )
 
 
 if __name__ == "__main__":

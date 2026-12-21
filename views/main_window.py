@@ -5,7 +5,7 @@ from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import (
     QMainWindow, QWidget, QVBoxLayout, QFormLayout, QLineEdit,
     QSpinBox, QPushButton, QProgressBar, QLabel, QTextEdit, QFileDialog,
-    QHBoxLayout
+    QHBoxLayout, QMessageBox
 )
 
 class MainWindow(QMainWindow):
@@ -49,9 +49,11 @@ class MainWindow(QMainWindow):
 
         buttons = QHBoxLayout()
         self.start_button = QPushButton("Avvia scansione e confronto")
+        self.compare_button = QPushButton("Confronta database / Esporta Excel")
         self.cancel_button = QPushButton("Annulla")
         self.cancel_button.setEnabled(False)
         buttons.addWidget(self.start_button)
+        buttons.addWidget(self.compare_button)
         buttons.addWidget(self.cancel_button)
         layout.addLayout(buttons)
 
@@ -114,3 +116,12 @@ class MainWindow(QMainWindow):
         )
         if path:
             target.setText(path)
+
+    def choose_report_path(self, default_path):
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Esporta rapporto Excel", str(default_path), "Excel (*.xlsx)"
+        )
+        return path
+
+    def show_warning(self, title, message):
+        QMessageBox.warning(self, title, message)

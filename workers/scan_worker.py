@@ -5,6 +5,7 @@ import threading
 import traceback
 import uuid
 from datetime import datetime, timezone
+from pathlib import Path
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 
 import paramiko
@@ -17,6 +18,7 @@ from models.hasher import (
     digest_stream,
     iso_from_epoch,
 )
+from models.report import generate_comparison_report
 
 SFTP_CHANNEL_TIMEOUT = 120
 SFTP_LIST_READ_AHEADS = 1
@@ -460,7 +462,7 @@ class ScanWorker(QThread):
             )
             remote_result = self.process_hashes(
                 remote_items, hash_remote, "remote_files", "Hash remoto SFTP",
-                40, 59,
+                40, 40,
             )
         finally:
             if inv_sftp is not None:
@@ -481,9 +483,29 @@ class ScanWorker(QThread):
             return
 
         self.check_cancelled()
-        self.set_phase("Confronto dei risultati nel database...", 99)
-        comparison = db.compare(scan_id)
-        self.progress.emit(100, "Scansione e confronto completati.")
+        self.set_phase("Confronto dei risultati e generazione del rapporto Excel...", 80)
+
+        def report_progress(phase, done, total):
+            if phase == "comparison":
+                value = 80 + int(10 * done / max(total, 1))
+                label = "Confronto database"
+            else:
+                value = 90 + int(9 * done / max(total, 1))
+                label = "Esportazione Excel"
+            self.progress.emit(value, f"{label}: {done}/{total}")
+
+        database_path = Path(cfg["database"]).expanduser()
+        report_output = database_path.with_name(
+            f"{database_path.stem}_confronto_{scan_id}.xlsx"
+        )
+        comparison, report_path = generate_comparison_report(
+            db,
+            report_output,
+            scan_id=scan_id,
+            check_cancelled=self.check_cancelled,
+            progress_callback=report_progress,
+        )
+        self.progress.emit(100, "Scansione, confronto e rapporto completati.")
         self.completed.emit({
             "scan_id": scan_id,
             "local_ok": local_result[0],
@@ -491,4 +513,5 @@ class ScanWorker(QThread):
             "local_errors": local_result[1],
             "remote_errors": remote_result[1],
             "comparison": comparison,
+            "report_path": report_path,
         })

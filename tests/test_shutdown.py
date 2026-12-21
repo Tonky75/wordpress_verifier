@@ -87,6 +87,7 @@ class ShutdownTests(unittest.TestCase):
                 "only_local": [],
                 "different": [],
             },
+            "report_path": "/tmp/report.xlsx",
         })
 
         summary = window.summary.text()
