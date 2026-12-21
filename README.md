@@ -29,7 +29,8 @@ python main.py
 Se il pacchetto PySide6 non è installato, installarlo nel virtual environment con pip. Non usare `sudo pip`.
 
 ## Uso
-1. Verificare server, utente, chiave privata e directory `/blog`.
+1. Inserire host, utente, chiave privata e directory remota; questi campi non
+   hanno credenziali precompilate e non vengono salvati dall'applicazione.
 2. Verificare il percorso locale del backup.
 3. Scegliere il numero di operazioni parallele (iniziare con 4).
 4. Avviare la scansione. Al termine vengono confrontati i dati e generato
@@ -57,6 +58,13 @@ scartati. Chiudendo la finestra si richiede lo stesso annullamento e si attende 
 terminazione del worker prima di uscire.
 
 Il campo `creation_date` remoto è NULL: il protocollo SFTP standard non espone in modo portabile la data di creazione. Anche su Linux, `ctime` non equivale alla data di creazione.
+
+## Dati sensibili e Git
+Le credenziali e i percorsi locali sono richiesti nell'interfaccia e non sono
+precompilati. `.gitignore` esclude i formati comuni di chiavi, certificati,
+file ambiente e configurazioni locali; non protegge però valori sensibili
+incollati nel codice né rimuove file già tracciati o dati presenti nella storia
+Git. Prima di pubblicare, verificare sempre l'intera cronologia.
 
 ## Hash
 - SHA-256: confronto principale per verificare l'identità dei contenuti.

@@ -3,6 +3,63 @@
 venv/
 env/
 
+# Credenziali e configurazioni locali
+.env
+.env.*
+*.local
+*.local.*
+credentials/
+secrets/
+*.credentials
+*.secret
+credentials*.json
+secrets*.json
+.git-credentials
+.netrc
+.pypirc
+.npmrc
+.docker/config.json
+.config/gh/hosts.yml
+.config/gcloud/
+.aws/
+.azure/
+.gnupg/
+.kube/
+
+# Chiavi SSH, certificati e credenziali di autenticazione
+.ssh/
+**/.ssh/
+keys/
+certs/
+certificates/
+private_keys/
+*.pem
+*.key
+*.pub
+*.pubkey
+*.asc
+*.der
+*.ppk
+*.p8
+*.p12
+*.pfx
+*.crt
+*.cer
+*.gpg
+*.jks
+*.keystore
+id_rsa*
+id_dsa*
+id_ecdsa*
+id_ed25519*
+*_private_key*
+*_privkey*
+*_paramiko
+
+# Configurazione WordPress che può contenere password e salt
+**/wp-config.php
+**/wp-config-*.php
+
 # File generati da Python
 __pycache__/
 *.py[cod]

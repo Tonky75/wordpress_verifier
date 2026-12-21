@@ -72,6 +72,19 @@ class ShutdownTests(unittest.TestCase):
 
         self.assertFalse(window.isVisible())
 
+    def test_connection_and_local_paths_are_not_prepopulated(self):
+        window = MainWindow()
+
+        for field in (
+            window.host,
+            window.username,
+            window.key_file,
+            window.remote_root,
+            window.local_root,
+            window.database,
+        ):
+            self.assertEqual(field.text(), "")
+
     def test_completed_summary_contains_real_newlines(self):
         window = MainWindow()
         controller = MainController(window)
