@@ -141,6 +141,7 @@ class ScanWorker(QThread):
             client.connect(
                 hostname=cfg["host"], port=cfg["port"], username=cfg["username"],
                 key_filename=os.path.expanduser(cfg["key_file"]),
+                passphrase=cfg.get("key_passphrase") or None,
                 look_for_keys=False, allow_agent=False,
                 timeout=25, banner_timeout=25, auth_timeout=25
             )

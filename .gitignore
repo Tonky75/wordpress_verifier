@@ -8,6 +8,7 @@ env/
 .env.*
 *.local
 *.local.*
+*.enc.json
 credentials/
 secrets/
 *.credentials

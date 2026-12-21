@@ -13,6 +13,7 @@ Applicazione desktop Python per confrontare una copia WordPress locale con una d
 - PySide6
 - Paramiko
 - openpyxl (esportazione dei rapporti Excel)
+- cryptography (cifratura della configurazione locale)
 - Server SFTP raggiungibile con autenticazione a chiave SSH
 - Host key del server già presente in `~/.ssh/known_hosts`
 
@@ -29,8 +30,8 @@ python main.py
 Se il pacchetto PySide6 non è installato, installarlo nel virtual environment con pip. Non usare `sudo pip`.
 
 ## Uso
-1. Inserire host, utente, chiave privata e directory remota; questi campi non
-   hanno credenziali precompilate e non vengono salvati dall'applicazione.
+1. Inserire host, utente, chiave privata e directory remota; i campi non hanno
+   valori precompilati.
 2. Verificare il percorso locale del backup.
 3. Scegliere il numero di operazioni parallele (iniziare con 4).
 4. Avviare la scansione. Al termine vengono confrontati i dati e generato
@@ -59,12 +60,30 @@ terminazione del worker prima di uscire.
 
 Il campo `creation_date` remoto è NULL: il protocollo SFTP standard non espone in modo portabile la data di creazione. Anche su Linux, `ctime` non equivale alla data di creazione.
 
+## Configurazione cifrata
+I pulsanti **Salva configurazione cifrata** e **Carica configurazione cifrata**
+permettono di conservare localmente host, utente, percorsi e impostazioni. Al
+primo salvataggio viene richiesta una password principale e la relativa
+conferma; la password non viene memorizzata. A ogni caricamento l'utente deve
+sbloccare il file con la password principale.
+
+Il JSON cifrato usa AES-256-GCM e una chiave derivata tramite scrypt. Viene
+salvato nella directory di configurazione utente del sistema, fuori dal
+repository, con permessi restrittivi su Linux e macOS. Una passphrase SSH
+opzionale può essere inclusa nel contenuto cifrato. Il file della chiave privata
+non viene copiato né modificato: viene conservato solo il suo percorso.
+Password principale errata o file alterato producono un errore esplicito; non
+esiste un salvataggio in chiaro di ripiego. Se la password principale viene
+dimenticata, il file non è recuperabile: si può eliminare la configurazione
+cifrata e crearne una nuova.
+
 ## Dati sensibili e Git
-Le credenziali e i percorsi locali sono richiesti nell'interfaccia e non sono
-precompilati. `.gitignore` esclude i formati comuni di chiavi, certificati,
-file ambiente e configurazioni locali; non protegge però valori sensibili
-incollati nel codice né rimuove file già tracciati o dati presenti nella storia
-Git. Prima di pubblicare, verificare sempre l'intera cronologia.
+Le credenziali e i percorsi locali non sono precompilati; se salvati, restano
+nella configurazione cifrata fuori dal repository. `.gitignore` esclude i
+formati comuni di chiavi, certificati, file ambiente e configurazioni locali;
+non protegge però valori sensibili incollati nel codice né rimuove file già
+tracciati o dati presenti nella storia Git. Prima di pubblicare, verificare
+sempre l'intera cronologia.
 
 ## Hash
 - SHA-256: confronto principale per verificare l'identità dei contenuti.

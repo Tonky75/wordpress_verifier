@@ -79,6 +79,7 @@ class ShutdownTests(unittest.TestCase):
             window.host,
             window.username,
             window.key_file,
+            window.key_passphrase,
             window.remote_root,
             window.local_root,
             window.database,

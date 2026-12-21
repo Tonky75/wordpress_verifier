@@ -1,14 +1,20 @@
 from pathlib import Path
 
-from PySide6.QtCore import QObject, Slot
+from PySide6.QtCore import QObject, QTimer, Slot
 
+from models.config_store import (
+    MIN_MASTER_PASSWORD_LENGTH,
+    ConfigStore,
+    ConfigStoreError,
+)
 from workers.comparison_worker import ComparisonWorker
 from workers.scan_worker import ScanWorker
 
 class MainController(QObject):
-    def __init__(self, view):
+    def __init__(self, view, config_store=None):
         super().__init__(view)
         self.view = view
+        self.config_store = config_store or ConfigStore()
         self.worker = None
         self.comparison_worker = None
         self._scan_active = False
@@ -17,8 +23,162 @@ class MainController(QObject):
         self._last_phase_message = None
         self.view.start_button.clicked.connect(self.start_scan)
         self.view.compare_button.clicked.connect(self.start_comparison)
+        self.view.load_config_button.clicked.connect(self.load_configuration)
+        self.view.save_config_button.clicked.connect(self.save_configuration)
+        self.view.delete_config_button.clicked.connect(
+            self.delete_configuration
+        )
         self.view.cancel_button.clicked.connect(self.cancel_scan)
         self.view.close_requested.connect(self.request_close)
+        if self.config_store.exists():
+            QTimer.singleShot(0, self.load_configuration)
+
+    def _configuration_from_view(self):
+        return {
+            "host": self.view.host.text().strip(),
+            "port": self.view.port.value(),
+            "username": self.view.username.text().strip(),
+            "key_file": self.view.key_file.text().strip(),
+            "key_passphrase": self.view.key_passphrase.text(),
+            "remote_root": self.view.remote_root.text().strip(),
+            "local_root": self.view.local_root.text().strip(),
+            "database": self.view.database.text().strip(),
+            "parallel": self.view.parallel.value(),
+        }
+
+    def _apply_configuration(self, config):
+        for field in (
+            "host",
+            "username",
+            "key_file",
+            "remote_root",
+            "local_root",
+            "database",
+        ):
+            getattr(self.view, field).setText(config[field])
+        self.view.key_passphrase.setText(config.get("key_passphrase", ""))
+        self.view.port.setValue(config["port"])
+        self.view.parallel.setValue(config["parallel"])
+
+    def _new_master_password(self):
+        password, accepted = self.view.prompt_password(
+            "Crea password principale",
+            f"Inserisci una password di almeno "
+            f"{MIN_MASTER_PASSWORD_LENGTH} caratteri. Non verrà memorizzata.",
+        )
+        if not accepted:
+            return None
+        if len(password) < MIN_MASTER_PASSWORD_LENGTH:
+            self.view.show_warning(
+                "Password troppo corta",
+                f"La password deve contenere almeno "
+                f"{MIN_MASTER_PASSWORD_LENGTH} caratteri.",
+            )
+            return None
+        confirmation, confirmed = self.view.prompt_password(
+            "Conferma password principale",
+            "Reinserisci la password principale.",
+        )
+        if not confirmed:
+            return None
+        if password != confirmation:
+            self.view.show_warning(
+                "Password non coincidenti",
+                "Le password inserite non coincidono.",
+            )
+            return None
+        return password
+
+    @Slot()
+    def load_configuration(self):
+        if not self.config_store.exists():
+            self.view.show_warning(
+                "Configurazione non trovata",
+                "Non è presente una configurazione cifrata da caricare.",
+            )
+            return
+        password, accepted = self.view.prompt_password(
+            "Sblocca configurazione",
+            "Inserisci la password principale. "
+            "La password non viene memorizzata.",
+        )
+        if not accepted:
+            return
+        try:
+            config = self.config_store.load(password)
+        except ConfigStoreError as exc:
+            self.view.show_warning("Caricamento non riuscito", str(exc))
+            return
+        self._apply_configuration(config)
+        self.view.status.setText("Configurazione cifrata caricata.")
+        self.view.log.append("Configurazione cifrata caricata.")
+
+    @Slot()
+    def save_configuration(self):
+        config = self._configuration_from_view()
+        if not all(
+            config[field]
+            for field in (
+                "host",
+                "username",
+                "key_file",
+                "remote_root",
+                "local_root",
+                "database",
+            )
+        ):
+            self.view.show_warning(
+                "Configurazione incompleta",
+                "Compila host, utente, chiave e percorsi prima di salvare.",
+            )
+            return
+
+        if self.config_store.exists():
+            password, accepted = self.view.prompt_password(
+                "Aggiorna configurazione cifrata",
+                "Inserisci la password principale esistente.",
+            )
+            if not accepted:
+                return
+            try:
+                self.config_store.load(password)
+            except ConfigStoreError as exc:
+                self.view.show_warning("Salvataggio non riuscito", str(exc))
+                return
+        else:
+            password = self._new_master_password()
+            if password is None:
+                return
+
+        try:
+            self.config_store.save(config, password)
+        except ConfigStoreError as exc:
+            self.view.show_warning("Salvataggio non riuscito", str(exc))
+            return
+        self.view.status.setText("Configurazione cifrata salvata.")
+        self.view.log.append("Configurazione cifrata salvata.")
+        self.view.show_information(
+            "Configurazione salvata",
+            "La configurazione è stata cifrata e salvata localmente.",
+        )
+
+    @Slot()
+    def delete_configuration(self):
+        if not self.config_store.exists():
+            self.view.show_warning(
+                "Configurazione non trovata",
+                "Non è presente una configurazione cifrata da eliminare.",
+            )
+            return
+        if not self.view.confirm_delete_config():
+            return
+        try:
+            self.config_store.delete()
+        except ConfigStoreError as exc:
+            self.view.show_warning("Eliminazione non riuscita", str(exc))
+            return
+        self.view.status.setText("Configurazione cifrata eliminata.")
+        self.view.log.append("Configurazione cifrata eliminata.")
 
     def cancel_scan(self):
         if self._scan_active and self.worker:
@@ -91,16 +251,7 @@ class MainController(QObject):
     def start_scan(self):
         if self._scan_active or self._comparison_active:
             return
-        cfg = {
-            "host": self.view.host.text().strip(),
-            "port": self.view.port.value(),
-            "username": self.view.username.text().strip(),
-            "key_file": self.view.key_file.text().strip(),
-            "remote_root": self.view.remote_root.text().strip(),
-            "local_root": self.view.local_root.text().strip(),
-            "database": self.view.database.text().strip(),
-            "parallel": self.view.parallel.value(),
-        }
+        cfg = self._configuration_from_view()
         if not all((cfg["host"], cfg["username"], cfg["remote_root"],
                     cfg["local_root"], cfg["database"], cfg["key_file"])):
             self.view.status.setText("Compila tutti i campi.")

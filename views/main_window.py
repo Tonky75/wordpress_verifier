@@ -5,7 +5,7 @@ from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import (
     QMainWindow, QWidget, QVBoxLayout, QFormLayout, QLineEdit,
     QSpinBox, QPushButton, QProgressBar, QLabel, QTextEdit, QFileDialog,
-    QHBoxLayout, QMessageBox
+    QHBoxLayout, QMessageBox, QInputDialog
 )
 
 class MainWindow(QMainWindow):
@@ -17,7 +17,7 @@ class MainWindow(QMainWindow):
         self.setWindowTitle("WordPress Backup Verifier")
         icon_path = Path(__file__).resolve().parent.parent / "assets" / "app_icon.svg"
         self.setWindowIcon(QIcon(str(icon_path)))
-        self.resize(850, 650)
+        self.resize(950, 720)
 
         central = QWidget()
         self.setCentralWidget(central)
@@ -30,6 +30,8 @@ class MainWindow(QMainWindow):
         self.port.setValue(22)
         self.username = QLineEdit()
         self.key_file = QLineEdit()
+        self.key_passphrase = QLineEdit()
+        self.key_passphrase.setEchoMode(QLineEdit.EchoMode.Password)
         self.remote_root = QLineEdit()
         self.local_root = QLineEdit()
         self.database = QLineEdit()
@@ -41,11 +43,21 @@ class MainWindow(QMainWindow):
         form.addRow("Porta SSH:", self.port)
         form.addRow("Utente:", self.username)
         form.addRow("Chiave privata:", self._browse_row(self.key_file, "key"))
+        form.addRow("Passphrase chiave (opzionale):", self.key_passphrase)
         form.addRow("Cartella remota:", self.remote_root)
         form.addRow("Cartella locale:", self._browse_row(self.local_root, "dir"))
         form.addRow("Database SQLite:", self._browse_row(self.database, "save"))
         form.addRow("Operazioni parallele:", self.parallel)
         layout.addLayout(form)
+
+        config_buttons = QHBoxLayout()
+        self.load_config_button = QPushButton("Carica configurazione cifrata")
+        self.save_config_button = QPushButton("Salva configurazione cifrata")
+        self.delete_config_button = QPushButton("Elimina configurazione salvata")
+        config_buttons.addWidget(self.load_config_button)
+        config_buttons.addWidget(self.save_config_button)
+        config_buttons.addWidget(self.delete_config_button)
+        layout.addLayout(config_buttons)
 
         buttons = QHBoxLayout()
         self.start_button = QPushButton("Avvia scansione e confronto")
@@ -125,3 +137,24 @@ class MainWindow(QMainWindow):
 
     def show_warning(self, title, message):
         QMessageBox.warning(self, title, message)
+
+    def show_information(self, title, message):
+        QMessageBox.information(self, title, message)
+
+    def confirm_delete_config(self):
+        answer = QMessageBox.question(
+            self,
+            "Elimina configurazione",
+            "Eliminare il file della configurazione cifrata?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        return answer == QMessageBox.StandardButton.Yes
+
+    def prompt_password(self, title, message):
+        return QInputDialog.getText(
+            self,
+            title,
+            message,
+            QLineEdit.EchoMode.Password,
+        )
