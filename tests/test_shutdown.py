@@ -1,7 +1,9 @@
 import os
 import threading
+import tempfile
 import time
 import unittest
+from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -9,6 +11,7 @@ from PySide6.QtCore import QThread
 from PySide6.QtWidgets import QApplication
 
 from controllers.main_controller import MainController
+from models.config_store import ConfigStore
 from views.main_window import MainWindow
 
 
@@ -31,9 +34,15 @@ class ShutdownTests(unittest.TestCase):
     def setUpClass(cls):
         cls.app = QApplication.instance() or QApplication([])
 
+    def create_controller(self, window):
+        config_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(config_dir.cleanup)
+        store = ConfigStore(Path(config_dir.name) / "test-config.enc.json")
+        return MainController(window, config_store=store)
+
     def test_closing_window_cancels_and_waits_for_worker(self):
         window = MainWindow()
-        controller = MainController(window)
+        controller = self.create_controller(window)
         worker = CancellableWorker()
         controller.worker = worker
         controller._scan_active = True
@@ -64,7 +73,7 @@ class ShutdownTests(unittest.TestCase):
 
     def test_closing_idle_window_is_immediate(self):
         window = MainWindow()
-        controller = MainController(window)
+        controller = self.create_controller(window)
         window.show()
 
         window.close()
@@ -88,7 +97,7 @@ class ShutdownTests(unittest.TestCase):
 
     def test_completed_summary_contains_real_newlines(self):
         window = MainWindow()
-        controller = MainController(window)
+        controller = self.create_controller(window)
         controller.on_completed({
             "scan_id": "scan-1",
             "local_ok": 1,
@@ -110,7 +119,7 @@ class ShutdownTests(unittest.TestCase):
 
     def test_application_shutdown_waits_for_worker(self):
         window = MainWindow()
-        controller = MainController(window)
+        controller = self.create_controller(window)
         worker = CancellableWorker()
         controller.worker = worker
         controller._scan_active = True

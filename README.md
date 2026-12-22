@@ -88,6 +88,18 @@ sempre l'intera cronologia.
 ## Hash
 - SHA-256: confronto principale per verificare l'identità dei contenuti.
 - CRC32: controllo aggiuntivo rapido, non crittografico.
+- L'identità del contenuto è determinata dallo SHA-256. Differenze di data,
+  dimensione o CRC32 sono comunque mostrate nel dettaglio, ma non trasformano
+  un file con SHA-256 uguale in un file con contenuto diverso.
+
+Non rinominare o spostare la cartella dell'applicazione o il suo virtual
+environment mentre una scansione è in corso: il processo Python conserva i
+percorsi dei moduli caricati all'avvio e può non trovare moduli importati
+successivamente durante l'esportazione Excel. Dopo uno spostamento, riavviare
+l'applicazione dalla nuova posizione. Se la scansione ha completato gli hash ma
+fallisce solo l'esportazione, usare **Confronta database / Esporta Excel** sul
+database della scansione per rigenerare il rapporto senza ripetere l'accesso
+SFTP.
 
 ## Note operative e limiti della prima versione
 - L'inventario remoto viene attraversato progressivamente e gli hash sono calcolati leggendo i file tramite SFTP; non vengono salvati in una cartella temporanea.

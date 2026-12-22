@@ -173,8 +173,13 @@ class Database:
                 ):
                     changed_fields.append("Data creazione")
 
-                if changed_fields:
+                hashes_match = (
+                    remote_record["sha256"] == local_record["sha256"]
+                )
+                if not hashes_match:
                     different.append(path)
+
+                if changed_fields:
                     differences.append({
                         "path": path,
                         "kind": "Differenze",
@@ -182,7 +187,7 @@ class Database:
                         "remote": remote_record,
                         "local": local_record,
                     })
-                else:
+                if hashes_match:
                     identical += 1
 
             if progress_callback is not None and (

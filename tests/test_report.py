@@ -10,6 +10,7 @@ from openpyxl import load_workbook
 from PySide6.QtWidgets import QApplication
 
 from controllers.main_controller import MainController
+from models.config_store import ConfigStore
 from models.database import Database
 from models.report import generate_comparison_report, write_excel_report
 from views.main_window import MainWindow
@@ -55,6 +56,11 @@ class ReportTests(unittest.TestCase):
                         "", "remote-only.php", "/blog/remote-only.php", 4,
                         None, "2026-12-20T12:00:00+01:00", "remote", "remote",
                     ),
+                    row(
+                        "", "same-content.php", "/blog/same-content.php", 7,
+                        None, "2026-12-20T12:00:00+01:00",
+                        "same-sha", "same-crc",
+                    ),
                 ],
             )
             database.insert_many(
@@ -69,6 +75,11 @@ class ReportTests(unittest.TestCase):
                         "", "local-only.php", "/backup/local-only.php", 5,
                         None, "2026-12-20T12:00:00+01:00", "local", "local",
                     ),
+                    row(
+                        "", "same-content.php", "/backup/same-content.php", 7,
+                        None, "2026-12-21T12:00:00+01:00",
+                        "same-sha", "same-crc",
+                    ),
                 ],
             )
 
@@ -76,7 +87,9 @@ class ReportTests(unittest.TestCase):
                 database, root / "report.xlsx"
             )
 
-            self.assertEqual(len(comparison["differences"]), 3)
+            self.assertEqual(comparison["identical"], 1)
+            self.assertEqual(comparison["different"], ["changed.php"])
+            self.assertEqual(len(comparison["differences"]), 4)
             self.assertEqual(report_path, str((root / "report.xlsx").resolve()))
             workbook = load_workbook(report_path, read_only=True, data_only=True)
             self.addCleanup(workbook.close)
@@ -85,16 +98,22 @@ class ReportTests(unittest.TestCase):
             ))
             self.assertEqual(summary["Solo remoti"], 1)
             self.assertEqual(summary["Solo locali"], 1)
-            self.assertEqual(summary["Differenti su entrambi i lati"], 1)
+            self.assertEqual(summary["Hash SHA-256 identici"], 1)
+            self.assertEqual(summary["Hash SHA-256 differenti"], 1)
 
             details = list(workbook["Differenze"].iter_rows(values_only=True))
-            self.assertEqual(len(details), 4)
+            self.assertEqual(len(details), 5)
             self.assertEqual(details[0][0], "Percorso relativo")
             changed = next(row for row in details[1:] if row[0] == "changed.php")
             self.assertEqual(
                 changed[2],
                 "Dimensione; Data modifica; SHA-256; CRC32; Data creazione",
             )
+            same_content = next(
+                row for row in details[1:] if row[0] == "same-content.php"
+            )
+            self.assertEqual(same_content[1:3], ("Differenze", "Data modifica"))
+            self.assertEqual(same_content[11], same_content[12])
             self.assertEqual(changed[5:7], (12, 10))
             self.assertEqual(changed[7:9], (
                 "2026-12-19T12:00:00+01:00",
@@ -231,7 +250,10 @@ class ReportTests(unittest.TestCase):
             window = MainWindow()
             window.database.setText(database.filename)
             window.choose_report_path = lambda _default: str(output_path)
-            controller = MainController(window)
+            controller = MainController(
+                window,
+                config_store=ConfigStore(root / "test-config.enc.json"),
+            )
 
             controller.start_comparison()
             worker = controller.comparison_worker
@@ -248,7 +270,12 @@ class ReportTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             window = MainWindow()
             window.database.setText(str(Path(directory) / "missing.sqlite3"))
-            controller = MainController(window)
+            controller = MainController(
+                window,
+                config_store=ConfigStore(
+                    Path(directory) / "test-config.enc.json"
+                ),
+            )
 
             with patch.object(window, "show_warning") as show_warning:
                 controller.start_comparison()
