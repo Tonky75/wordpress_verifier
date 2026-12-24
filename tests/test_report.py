@@ -89,7 +89,7 @@ class ReportTests(unittest.TestCase):
 
             self.assertEqual(comparison["identical"], 1)
             self.assertEqual(comparison["different"], ["changed.php"])
-            self.assertEqual(len(comparison["differences"]), 4)
+            self.assertEqual(len(comparison["differences"]), 3)
             self.assertEqual(report_path, str((root / "report.xlsx").resolve()))
             workbook = load_workbook(report_path, read_only=True, data_only=True)
             self.addCleanup(workbook.close)
@@ -98,26 +98,30 @@ class ReportTests(unittest.TestCase):
             ))
             self.assertEqual(summary["Solo remoti"], 1)
             self.assertEqual(summary["Solo locali"], 1)
-            self.assertEqual(summary["Hash SHA-256 identici"], 1)
-            self.assertEqual(summary["Hash SHA-256 differenti"], 1)
+            self.assertEqual(
+                summary["File identici (dimensione, SHA-256, CRC32)"], 1
+            )
+            self.assertEqual(
+                summary["File differenti (dimensione, SHA-256, CRC32)"], 1
+            )
 
             details = list(workbook["Differenze"].iter_rows(values_only=True))
-            self.assertEqual(len(details), 5)
+            self.assertEqual(len(details), 4)
             self.assertEqual(details[0][0], "Percorso relativo")
             changed = next(row for row in details[1:] if row[0] == "changed.php")
             self.assertEqual(
                 changed[2],
-                "Dimensione; Data modifica; SHA-256; CRC32; Data creazione",
+                "Dimensione; SHA-256; CRC32",
             )
-            same_content = next(
-                row for row in details[1:] if row[0] == "same-content.php"
-            )
-            self.assertEqual(same_content[1:3], ("Differenze", "Data modifica"))
-            self.assertEqual(same_content[11], same_content[12])
+            self.assertNotIn("same-content.php", [row[0] for row in details[1:]])
             self.assertEqual(changed[5:7], (12, 10))
             self.assertEqual(changed[7:9], (
                 "2026-12-19T12:00:00+01:00",
                 "2026-12-18T12:00:00+01:00",
+            ))
+            self.assertEqual(changed[9:11], (
+                "2026-12-20T12:00:00+01:00",
+                "2026-12-19T12:00:00+01:00",
             ))
             self.assertEqual(changed[11:15], (
                 "remote-sha", "local-sha", "remote-crc", "local-crc"

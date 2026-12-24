@@ -158,28 +158,14 @@ class Database:
                 changed_fields = []
                 for field, label in (
                     ("size", "Dimensione"),
-                    ("modified_date", "Data modifica"),
                     ("sha256", "SHA-256"),
                     ("crc32", "CRC32"),
                 ):
                     if remote_record[field] != local_record[field]:
                         changed_fields.append(label)
-                remote_created = remote_record["creation_date"]
-                local_created = local_record["creation_date"]
-                if (
-                    remote_created is not None
-                    and local_created is not None
-                    and remote_created != local_created
-                ):
-                    changed_fields.append("Data creazione")
-
-                hashes_match = (
-                    remote_record["sha256"] == local_record["sha256"]
-                )
-                if not hashes_match:
-                    different.append(path)
 
                 if changed_fields:
+                    different.append(path)
                     differences.append({
                         "path": path,
                         "kind": "Differenze",
@@ -187,7 +173,7 @@ class Database:
                         "remote": remote_record,
                         "local": local_record,
                     })
-                if hashes_match:
+                else:
                     identical += 1
 
             if progress_callback is not None and (

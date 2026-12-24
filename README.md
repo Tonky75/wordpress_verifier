@@ -88,9 +88,9 @@ sempre l'intera cronologia.
 ## Hash
 - SHA-256: confronto principale per verificare l'identità dei contenuti.
 - CRC32: controllo aggiuntivo rapido, non crittografico.
-- L'identità del contenuto è determinata dallo SHA-256. Differenze di data,
-  dimensione o CRC32 sono comunque mostrate nel dettaglio, ma non trasformano
-  un file con SHA-256 uguale in un file con contenuto diverso.
+- Un file presente su entrambi i lati è considerato sostanzialmente diverso
+  se cambia la dimensione, lo SHA-256 o il CRC32. Le date di creazione e modifica
+  restano nel rapporto per riferimento, ma non determinano le differenze.
 
 Non rinominare o spostare la cartella dell'applicazione o il suo virtual
 environment mentre una scansione è in corso: il processo Python conserva i

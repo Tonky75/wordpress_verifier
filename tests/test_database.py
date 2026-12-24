@@ -23,18 +23,21 @@ class DatabaseTests(unittest.TestCase):
             scan_id = "scan-1"
             timestamp = "2026-12-21T12:00:00+01:00"
 
-            def row(parent, name, full_path, sha256, modified=None):
+            def row(
+                parent, name, full_path, sha256, size=10, modified=None,
+                crc="00000000",
+            ):
                 return (
                     scan_id,
                     timestamp,
                     parent,
                     name,
                     full_path,
-                    10,
+                    size,
                     None,
                     modified,
                     sha256,
-                    "00000000",
+                    crc,
                 )
 
             database.insert_many(
@@ -45,7 +48,16 @@ class DatabaseTests(unittest.TestCase):
                     row("", "remote-only.txt", "/blog/remote-only.txt", "remote-only"),
                     row(
                         "", "same-content.txt", "/blog/same-content.txt",
-                        "same-content", "2026-12-20T12:00:00+01:00",
+                        "same-content",
+                        modified="2026-12-20T12:00:00+01:00",
+                    ),
+                    row(
+                        "", "crc-diff.txt", "/blog/crc-diff.txt",
+                        "same-sha", crc="remote-crc",
+                    ),
+                    row(
+                        "", "size-diff.txt", "/blog/size-diff.txt",
+                        "same-sha", size=11,
                     ),
                 ],
             )
@@ -57,7 +69,16 @@ class DatabaseTests(unittest.TestCase):
                     row("", "local-only.txt", "/backup/local-only.txt", "local-only"),
                     row(
                         "", "same-content.txt", "/backup/same-content.txt",
-                        "same-content", "2026-12-21T12:00:00+01:00",
+                        "same-content",
+                        modified="2026-12-21T12:00:00+01:00",
+                    ),
+                    row(
+                        "", "crc-diff.txt", "/backup/crc-diff.txt",
+                        "same-sha", crc="local-crc",
+                    ),
+                    row(
+                        "", "size-diff.txt", "/backup/size-diff.txt",
+                        "same-sha", size=10,
                     ),
                 ],
             )
@@ -65,12 +86,17 @@ class DatabaseTests(unittest.TestCase):
             comparison = database.compare(scan_id)
 
             self.assertEqual(comparison["identical"], 2)
-            self.assertEqual(comparison["different"], ["wp-content/old.jpg"])
-            metadata_difference = next(
-                item for item in comparison["differences"]
-                if item["path"] == "same-content.txt"
+            self.assertEqual(
+                comparison["different"],
+                ["crc-diff.txt", "size-diff.txt", "wp-content/old.jpg"],
             )
-            self.assertEqual(metadata_difference["fields"], ["Data modifica"])
+            substantive_differences = {
+                item["path"]: item["fields"]
+                for item in comparison["differences"]
+            }
+            self.assertNotIn("same-content.txt", substantive_differences)
+            self.assertEqual(substantive_differences["crc-diff.txt"], ["CRC32"])
+            self.assertEqual(substantive_differences["size-diff.txt"], ["Dimensione"])
             self.assertEqual(comparison["only_remote"], ["remote-only.txt"])
             self.assertEqual(comparison["only_local"], ["local-only.txt"])
 

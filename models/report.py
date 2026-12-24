@@ -82,10 +82,10 @@ def write_excel_report(
             ),
             ("File remoti", comparison["remote_count"]),
             ("File locali", comparison["local_count"]),
-            ("Hash SHA-256 identici", comparison["identical"]),
+            ("File identici (dimensione, SHA-256, CRC32)", comparison["identical"]),
             ("Solo remoti", len(comparison["only_remote"])),
             ("Solo locali", len(comparison["only_local"])),
-            ("Hash SHA-256 differenti", len(comparison["different"])),
+            ("File differenti (dimensione, SHA-256, CRC32)", len(comparison["different"])),
             ("Percorsi con differenze", len(comparison["differences"])),
         ):
             summary.append((_safe_excel_value(label), _safe_excel_value(value)))
