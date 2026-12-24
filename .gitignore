@@ -73,6 +73,12 @@ __pycache__/
 *.db-journal
 *.sqlite-*
 *.sqlite3-*
+*-wal
+*-shm
+
+# Rapporti di scansione, che possono contenere percorsi e nomi dei file
+*.xls
+*.xlsx
 
 # Log e file temporanei
 *.log

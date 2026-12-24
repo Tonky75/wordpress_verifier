@@ -1,115 +1,148 @@
 # WordPress Backup Verifier
 
-Applicazione desktop Python per confrontare una copia WordPress locale con una directory remota SFTP.
+English | [Italiano](README_IT.md)
 
-## Architettura
-- `models/`: accesso SQLite e calcolo SHA-256/CRC32.
-- `views/`: interfaccia grafica PySide6.
-- `controllers/`: coordinamento tra interfaccia e scansione.
-- `workers/`: scansione concorrente locale/remota.
+A Python desktop application for comparing a local WordPress backup with files
+in a remote directory accessible over SFTP. It calculates SHA-256 and CRC32,
+compares file sizes, and creates an Excel report. It does not modify or
+synchronize files.
 
-## Requisiti
-- Python 3.10+
-- PySide6
-- Paramiko
-- openpyxl (esportazione dei rapporti Excel)
-- cryptography (cifratura della configurazione locale)
-- Server SFTP raggiungibile con autenticazione a chiave SSH
-- Host key del server già presente in `~/.ssh/known_hosts`
+## Features and scope
 
-## Installazione su Linux Mint
+- Inventories and hashes local and remote regular files; symbolic links are
+  excluded.
+- Compares files by relative path. For files present on both sides, differences
+  in size, SHA-256, and CRC32 are considered substantive.
+- Reports creation and modification dates as informational metadata; dates do
+  not determine whether file contents differ.
+- Stores the latest scan results in SQLite and creates an Excel report listing
+  missing files and files with substantive differences.
+- Supports locally encrypted connection configuration.
+
+The application compares files. It does not validate whether the website runs,
+inspect MySQL/MariaDB database contents, detect malware, or verify that the
+site can be restored. Database files found in the backup are hashed as regular
+files; their contents are not analyzed.
+
+## Requirements
+
+- Python 3.10 or later.
+- Linux with a Qt desktop environment; the application uses PySide6.
+- A reachable SFTP server and SSH key-based authentication.
+- The server host key must already be in `~/.ssh/known_hosts`; unknown host keys
+  are rejected.
+
+Python dependencies are listed in [requirements.txt](requirements.txt).
+Licensing details are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+## Installation and launch on Linux
+
+From the project directory:
+
 ```bash
-cd wordpress_verifier
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install --upgrade pip
-pip install -r requirements.txt
+python -m pip install -r requirements.txt
 python main.py
 ```
 
-Se il pacchetto PySide6 non è installato, installarlo nel virtual environment con pip. Non usare `sudo pip`.
+Do not install packages into the system Python with `sudo pip`.
 
-## Uso
-1. Inserire host, utente, chiave privata e directory remota; i campi non hanno
-   valori precompilati.
-2. Verificare il percorso locale del backup.
-3. Scegliere il numero di operazioni parallele (iniziare con 4).
-4. Avviare la scansione. Al termine vengono confrontati i dati e generato
-   automaticamente un rapporto Excel accanto al database.
-5. In alternativa, usare **Confronta database / Esporta Excel** per confrontare
-   l'ultima scansione salvata senza ripetere l'accesso SFTP; il pulsante richiede
-   un database esistente e permette di scegliere il percorso del rapporto.
-6. Consultare il riepilogo, il registro delle differenze e il rapporto `.xlsx`.
+## Usage
 
-## Database
-Vengono create due tabelle con la stessa struttura:
-- `remote_files`
-- `local_files`
+1. Enter the host, port, username, private-key path, and remote directory.
+   Connection fields are not pre-populated.
+2. Select the local backup directory and a path for the SQLite database.
+3. Start with the default parallelism setting (4).
+4. Select **Avvia scansione e confronto** (Start scan and compare). An Excel
+   report is automatically created next to the database when the scan finishes.
+5. To regenerate a report from saved results, select
+   **Confronta database / Esporta Excel** (Compare database / Export Excel).
+   This does not reconnect to the SFTP server.
 
-All'avvio di una scansione vengono svuotate entrambe le tabelle: il database conserva
-solo i risultati dell'esecuzione corrente. Gli hash completati vengono scritti in batch
-man mano che il lavoro procede; il batch viene svuotato al raggiungimento di 20 volte
-il numero di operazioni parallele configurato e anche quando la sorgente termina o si
-interrompe.
+The report includes the paths and values observed on both sides, including file
+sizes, available dates, SHA-256, and CRC32. Date differences are shown as
+metadata but do not by themselves make a file substantively different.
 
-Con **Annulla** si interrompe la scoperta di nuovi file e l'hashing in corso; le
-connessioni SFTP vengono chiuse per sbloccare eventuali letture ferme. I risultati
-completi nel buffer vengono scritti nel database, mentre gli hash parziali vengono
-scartati. Chiudendo la finestra si richiede lo stesso annullamento e si attende la
-terminazione del worker prima di uscire.
+## Results and cancellation
 
-Il campo `creation_date` remoto è NULL: il protocollo SFTP standard non espone in modo portabile la data di creazione. Anche su Linux, `ctime` non equivale alla data di creazione.
+The database contains `remote_files` and `local_files` tables. Starting a new
+scan deletes the previous results, so the database retains only the current
+scan. Completed hashes are written in batches; partial hashes are not saved.
 
-## Configurazione cifrata
-I pulsanti **Salva configurazione cifrata** e **Carica configurazione cifrata**
-permettono di conservare localmente host, utente, percorsi e impostazioni. Al
-primo salvataggio viene richiesta una password principale e la relativa
-conferma; la password non viene memorizzata. A ogni caricamento l'utente deve
-sbloccare il file con la password principale.
+Selecting **Annulla** (Cancel) stops discovery of new files and ongoing hashing.
+SFTP connections are closed to unblock stalled reads. Complete results already
+buffered are saved. Closing the window requests the same cancellation and waits
+for the worker to finish.
 
-Il JSON cifrato usa AES-256-GCM e una chiave derivata tramite scrypt. Viene
-salvato nella directory di configurazione utente del sistema, fuori dal
-repository, con permessi restrittivi su Linux e macOS. Una passphrase SSH
-opzionale può essere inclusa nel contenuto cifrato. Il file della chiave privata
-non viene copiato né modificato: viene conservato solo il suo percorso.
-Password principale errata o file alterato producono un errore esplicito; non
-esiste un salvataggio in chiaro di ripiego. Se la password principale viene
-dimenticata, il file non è recuperabile: si può eliminare la configurazione
-cifrata e crearne una nuova.
+SFTP does not portably provide a file creation date, so the remote
+`creation_date` field remains empty. On Linux, `ctime` is not a creation date.
 
-## Dati sensibili e Git
-Le credenziali e i percorsi locali non sono precompilati; se salvati, restano
-nella configurazione cifrata fuori dal repository. `.gitignore` esclude i
-formati comuni di chiavi, certificati, file ambiente e configurazioni locali;
-non protegge però valori sensibili incollati nel codice né rimuove file già
-tracciati o dati presenti nella storia Git. Prima di pubblicare, verificare
-sempre l'intera cronologia.
+## Encrypted configuration
 
-## Hash
-- SHA-256: confronto principale per verificare l'identità dei contenuti.
-- CRC32: controllo aggiuntivo rapido, non crittografico.
-- Un file presente su entrambi i lati è considerato sostanzialmente diverso
-  se cambia la dimensione, lo SHA-256 o il CRC32. Le date di creazione e modifica
-  restano nel rapporto per riferimento, ma non determinano le differenze.
+The **Salva configurazione cifrata** (Save encrypted configuration) and
+**Carica configurazione cifrata** (Load encrypted configuration) buttons store
+the host, username, paths, and settings locally. A master password is requested
+when saving and unlocking, but is not stored. The file uses AES-256-GCM with a
+key derived using scrypt and is saved outside the repository in the user's
+configuration directory. Restrictive file permissions are set on Linux and
+macOS.
 
-Non rinominare o spostare la cartella dell'applicazione o il suo virtual
-environment mentre una scansione è in corso: il processo Python conserva i
-percorsi dei moduli caricati all'avvio e può non trovare moduli importati
-successivamente durante l'esportazione Excel. Dopo uno spostamento, riavviare
-l'applicazione dalla nuova posizione. Se la scansione ha completato gli hash ma
-fallisce solo l'esportazione, usare **Confronta database / Esporta Excel** sul
-database della scansione per rigenerare il rapporto senza ripetere l'accesso
-SFTP.
+The SSH key passphrase may be included in the encrypted content. The private
+key itself is neither copied nor modified; only its path is stored. An
+incorrect master password or altered file produces an explicit error; there is
+no plaintext fallback. If the master password is forgotten, the file cannot be
+recovered.
 
-## Note operative e limiti della prima versione
-- L'inventario remoto viene attraversato progressivamente e gli hash sono calcolati leggendo i file tramite SFTP; non vengono salvati in una cartella temporanea.
-- Le directory SFTP vengono enumerate con una richiesta READDIR alla volta per compatibilità con il server e timeout di canale di 120 secondi; gli errori d'inventario indicano la directory coinvolta.
-- I contenuti remoti vengono letti in finestre SFTP pipelined da 4 MiB anche per i file grandi; le richieste in volo sono ripartite fra i worker per contenere il carico sul server.
-- I link simbolici sono esclusi da entrambi gli inventari. Gli errori di lettura locale interrompono la scansione invece di produrre confronti incompleti.
-- Il server viene verificato tramite `known_hosts`; non viene accettata automaticamente una host key sconosciuta.
-- La prima scansione può essere lunga, soprattutto per `wp-content` e per connessioni con banda limitata.
-- Il numero di operazioni parallele si applica ai file. Aumentarlo troppo può sovraccaricare il server o la connessione.
-- Il rapporto Excel contiene un riepilogo e un foglio con tutti i file mancanti
-  o differenti, includendo dimensione, date disponibili, SHA-256 e CRC32 di
-  entrambi i lati. Non modifica né sincronizza i file.
-- Per una scansione affidabile, evitare di modificare WordPress mentre il controllo è in corso.
+## Data and privacy
+
+The application reads local files and remote files through the SFTP endpoint
+configured by the user; it contains no telemetry features. The database and
+report may contain file names and paths, sizes, dates, and hashes. Treat them as
+potentially sensitive and review them before sharing.
+
+`.gitignore` excludes common key files, local configuration, SQLite databases,
+Excel reports, and temporary files. `.gitignore` does not remove files already
+tracked or protect Git history. Before making a repository public, review all
+tracked files and the complete history for secrets, personal data, local paths,
+or website data. Never put real credentials in source code, tests, logs, or
+published reports.
+
+## License and distribution
+
+This project is licensed under the GNU General Public License, version 3 or (at
+your option) any later version; see [LICENSE](LICENSE). Licenses for direct
+dependencies are summarized in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+An unofficial Italian translation reference is provided in [LICENSE_IT](LICENSE_IT);
+the English license text is the legally authoritative version.
+
+The application uses SSH and cryptographic libraries. The GPL does not replace
+applicable export-control, cryptography, sanctions, or trade-restriction laws.
+Anyone publishing, distributing, or offering the application must determine
+the obligations relevant to their jurisdiction, destination, and users, and
+seek legal advice where needed.
+
+## Development and tests
+
+Tests use the Python standard-library `unittest` framework and do not require
+an SFTP server:
+
+```bash
+python -m unittest discover -s tests -v
+```
+
+Set `QT_QPA_PLATFORM=offscreen` to run UI tests without a display.
+
+## Operational notes
+
+- SFTP directories are enumerated one READDIR request at a time; the channel
+  timeout is 120 seconds.
+- Remote files are read over SFTP in pipelined windows. Parallelism applies to
+  files; high values can overload the server or connection.
+- Local read errors stop the scan rather than producing an incomplete
+  comparison.
+- Do not rename or move the application or its virtual environment while a
+  scan is running. After moving it, restart the application from its new
+  location.
+- For consistent results, do not modify the website or backup during a scan.
