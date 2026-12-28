@@ -17,7 +17,7 @@ Non modifica né sincronizza i file.
   stabilire se i contenuti differiscono.
 - Archivio SQLite dei risultati dell'ultima scansione e rapporto Excel con
   riepilogo, file mancanti e file con differenze sostanziali.
-- Configurazione locale cifrata per credenziali e percorsi.
+- Più configurazioni locali cifrate per credenziali e percorsi.
 
 Il programma confronta file, non verifica l'eseguibilità del sito, il contenuto
 di un database MySQL/MariaDB, l'assenza di malware o la possibilità di
@@ -93,18 +93,40 @@ creazione.
 
 ## Configurazione cifrata
 
-I pulsanti **Salva configurazione cifrata** e **Carica configurazione cifrata**
-conservano localmente host, utente, percorsi e impostazioni. La password
-principale viene richiesta al salvataggio e allo sblocco, ma non viene
-memorizzata. Il file usa AES-256-GCM con chiave derivata tramite scrypt ed è
-salvato nella directory di configurazione utente, fuori dal repository. Su
-Linux e macOS vengono impostati permessi restrittivi.
+**Gestione configurazioni…** apre una finestra dedicata in cui creare,
+modificare, duplicare ed eliminare più configurazioni con nome. **Usa** compila
+i campi della finestra principale senza avviare la scansione; **Dai campi
+attuali** fa l'inverso e prepara una nuova configurazione con i valori già
+inseriti.
+
+La password principale, unica per tutte le configurazioni, viene richiesta
+all'apertura della finestra e non all'avvio dell'applicazione. Non viene
+memorizzata: finché la finestra è aperta l'applicazione conserva in memoria la
+chiave derivata, scartata alla chiusura.
+
+Tutte le configurazioni, compresi i nomi, stanno in un solo file cifrato con
+AES-256-GCM e chiave derivata tramite scrypt, salvato nella directory di
+configurazione utente, fuori dal repository. Su Linux e macOS vengono impostati
+permessi restrittivi. A ogni salvataggio la versione precedente resta, sempre
+cifrata, in `config.enc.json.bak`: per ripristinarla, chiudere l'applicazione e
+copiarla al posto di `config.enc.json`. Cambiando la password principale anche
+questa copia viene cifrata con quella nuova.
+
+Un file creato dalle versioni con una sola configurazione viene convertito al
+primo sblocco con il nome "Configurazione importata". L'originale cifrato resta
+in `config.enc.json.v1.bak` fino al cambio della password principale. Le
+versioni precedenti dell'applicazione non leggono il nuovo formato.
 
 È possibile includere la passphrase della chiave SSH nel contenuto cifrato. La
 chiave privata non viene copiata né modificata: viene memorizzato solo il suo
 percorso. Password errata o file alterato causano un errore esplicito; non
 esiste un salvataggio in chiaro di ripiego. Se si dimentica la password
-principale, il file non è recuperabile.
+principale, nessuna configurazione è recuperabile: dalla richiesta di sblocco si
+può solo eliminarle tutte e ricominciare.
+
+Usare un database SQLite diverso per ogni sito: una scansione completa elimina i
+risultati precedenti presenti nello stesso database. L'applicazione avvisa se due
+configurazioni usano lo stesso file.
 
 ## Dati e privacy
 

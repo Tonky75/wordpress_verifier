@@ -17,7 +17,7 @@ synchronize files.
   not determine whether file contents differ.
 - Stores the latest scan results in SQLite and creates an Excel report listing
   missing files and files with substantive differences.
-- Supports locally encrypted connection configuration.
+- Supports multiple locally encrypted connection configurations.
 
 The application compares files. It does not validate whether the website runs,
 inspect MySQL/MariaDB database contents, detect malware, or verify that the
@@ -89,19 +89,37 @@ SFTP does not portably provide a file creation date, so the remote
 
 ## Encrypted configuration
 
-The **Salva configurazione cifrata** (Save encrypted configuration) and
-**Carica configurazione cifrata** (Load encrypted configuration) buttons store
-the host, username, paths, and settings locally. A master password is requested
-when saving and unlocking, but is not stored. The file uses AES-256-GCM with a
-key derived using scrypt and is saved outside the repository in the user's
-configuration directory. Restrictive file permissions are set on Linux and
-macOS.
+**Gestione configurazioni…** (Manage configurations) opens a dedicated window
+for creating, editing, duplicating, and deleting multiple named configurations.
+**Usa** (Use) fills the main window fields without starting a scan; **Dai campi
+attuali** (From current fields) does the reverse, preparing a new configuration
+from the values already entered.
+
+A single master password protects all configurations. It is requested when the
+window opens, not at application startup. It is not stored: while the window is
+open the application keeps the derived key in memory, and discards it on close.
+
+All configurations, including their names, are kept in one file encrypted with
+AES-256-GCM using a key derived with scrypt, saved outside the repository in the
+user's configuration directory. Restrictive file permissions are set on Linux
+and macOS. On every save the previous version is kept, still encrypted, as
+`config.enc.json.bak`; to restore it, close the application and copy it over
+`config.enc.json`. Changing the master password re-encrypts this copy as well.
+
+A file created by versions that supported a single configuration is converted
+when first unlocked, under the name "Configurazione importata". The encrypted
+original is kept as `config.enc.json.v1.bak` until the master password is
+changed. Earlier versions of the application cannot read the new format.
 
 The SSH key passphrase may be included in the encrypted content. The private
 key itself is neither copied nor modified; only its path is stored. An
 incorrect master password or altered file produces an explicit error; there is
-no plaintext fallback. If the master password is forgotten, the file cannot be
-recovered.
+no plaintext fallback. If the master password is forgotten, no configuration can
+be recovered: the unlock prompt only allows deleting them all and starting over.
+
+Use a separate SQLite database for each site: a completed scan deletes previous
+results stored in the same database. The application warns when two
+configurations use the same file.
 
 ## Data and privacy
 
