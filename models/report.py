@@ -5,6 +5,7 @@ from pathlib import Path
 
 from openpyxl import Workbook
 from openpyxl.cell import WriteOnlyCell
+from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
 from openpyxl.styles import Font, PatternFill
 from openpyxl.utils import get_column_letter
 
@@ -28,9 +29,22 @@ DIFFERENCE_HEADERS = (
 )
 
 
+REPORT_NAME = "report_confronto"
+
+
+def default_report_path(database_path):
+    """Return a timestamped report path next to the database."""
+    timestamp = datetime.now().strftime("%Y-%m-%d-%H%M%S")
+    return Path(database_path).expanduser().with_name(
+        f"{timestamp}-{REPORT_NAME}.xlsx"
+    )
+
+
 def _safe_excel_value(value):
-    if isinstance(value, str) and value.startswith(("=", "+", "-", "@")):
-        return "'" + value
+    if isinstance(value, str):
+        value = ILLEGAL_CHARACTERS_RE.sub("\ufffd", value)
+        if value.startswith(("=", "+", "-", "@")):
+            return "'" + value
     return value
 
 
@@ -86,7 +100,11 @@ def write_excel_report(
             ("Solo remoti", len(comparison["only_remote"])),
             ("Solo locali", len(comparison["only_local"])),
             ("File differenti (dimensione, SHA-256, CRC32)", len(comparison["different"])),
-            ("Percorsi con differenze", len(comparison["differences"])),
+            ("Non verificati", len(comparison.get("unverified", ()))),
+            ("Righe nel foglio Differenze", len(comparison["differences"])),
+            ("Stato scansione", comparison.get("status_label") or "Sconosciuto"),
+            ("Inizio scansione", comparison.get("started_at") or "Non disponibile"),
+            *(("Avviso", text) for text in comparison.get("warnings", ())),
         ):
             summary.append((_safe_excel_value(label), _safe_excel_value(value)))
         summary.column_dimensions["A"].width = 34

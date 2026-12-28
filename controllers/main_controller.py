@@ -7,6 +7,7 @@ from models.config_store import (
     ConfigStore,
     ConfigStoreError,
 )
+from models.report import default_report_path
 from workers.comparison_worker import ComparisonWorker
 from workers.scan_worker import ScanWorker
 
@@ -285,9 +286,7 @@ class MainController(QObject):
             self.view.show_warning("Database non trovato", message)
             return
 
-        default_report = database_path.with_name(
-            f"{database_path.stem}_confronto.xlsx"
-        )
+        default_report = default_report_path(database_path)
         output_path = self.view.choose_report_path(default_report)
         if not output_path:
             return
@@ -347,7 +346,8 @@ class MainController(QObject):
             f"Identici (SHA-256): {comp['identical']}\n"
             f"Solo remoti: {len(comp['only_remote'])}\n"
             f"Solo locali: {len(comp['only_local'])}\n"
-            f"Hash differenti: {len(comp['different'])}"
+            f"Hash differenti: {len(comp['different'])}\n"
+            f"Non verificati: {len(comp['unverified'])}"
         )
         self.view.summary.setText(summary)
         self.view.log.append(summary)
@@ -364,6 +364,7 @@ class MainController(QObject):
             ("Presenti solo sul server", comp["only_remote"]),
             ("Presenti solo in locale", comp["only_local"]),
             ("Hash differenti", comp["different"]),
+            ("Non verificati per errori di lettura", comp["unverified"]),
         ):
             if items:
                 self.view.log.append("\n" + title + ":")
@@ -381,12 +382,22 @@ class MainController(QObject):
             f"Identici: {comparison['identical']}; "
             f"solo remoti: {len(comparison['only_remote'])}; "
             f"solo locali: {len(comparison['only_local'])}; "
-            f"differenti: {len(comparison['different'])}.\n"
+            f"differenti: {len(comparison['different'])}; "
+            f"non verificati: {len(comparison['unverified'])}.\n"
+            f"Stato scansione: {comparison['status_label']}"
+            f" (inizio: {comparison['started_at'] or 'non disponibile'}).\n"
+            + "".join(f"ATTENZIONE: {text}\n" for text in comparison["warnings"])
+            +
             f"Rapporto Excel: {result['report_path']}"
         )
         self.view.summary.setText(summary)
         self.view.log.append(summary)
-        self.view.status.setText("Confronto e rapporto Excel completati.")
+        if comparison["warnings"] or comparison["unverified"]:
+            self.view.status.setText(
+                "Rapporto creato con avvisi: verifica il riepilogo."
+            )
+        else:
+            self.view.status.setText("Confronto e rapporto Excel completati.")
 
     @Slot(str)
     def on_comparison_failed(self, message):

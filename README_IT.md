@@ -57,7 +57,8 @@ Non installare dipendenze nel Python di sistema con `sudo pip`.
 2. Scegliere la cartella locale del backup e un percorso per il database SQLite.
 3. Lasciare inizialmente il parallelismo al valore predefinito (4).
 4. Selezionare **Avvia scansione e confronto**. Al termine viene creato
-   automaticamente un rapporto Excel accanto al database.
+   automaticamente un rapporto Excel accanto al database, con nome
+   `AAAA-MM-GG-HHMMSS-report_confronto.xlsx`.
 5. Per rigenerare il rapporto dai risultati già salvati, usare
    **Confronta database / Esporta Excel**: non ripete la connessione SFTP.
 
@@ -66,11 +67,18 @@ dimensioni, date disponibili, SHA-256 e CRC32. Le differenze di data sono
 visibili come metadati ma non fanno comparire da sole un file tra le differenze
 sostanziali.
 
+I file presenti su entrambi i lati ma illeggibili su almeno uno sono indicati
+come **Non verificato**, con il motivo dell'errore, e non come mancanti. Il
+riepilogo riporta lo stato della scansione e gli eventuali avvisi.
+
 ## Risultati e annullamento
 
-Il database contiene le tabelle `remote_files` e `local_files`. All'avvio di una
-nuova scansione i risultati precedenti vengono eliminati: il database conserva
-solo l'esecuzione corrente. Gli hash completi vengono scritti a blocchi; gli
+Il database contiene i risultati (`remote_files` e `local_files`), lo stato delle
+scansioni (`scans`) e gli errori sui singoli file (`scan_errors`). L'ultima
+scansione completa viene eliminata solo quando una nuova arriva al termine: se
+la nuova viene annullata o non riesce, **Confronta database / Esporta Excel** usa
+ancora quella completa e lo segnala. Se esiste solo una scansione incompleta, i
+file trovati su un solo lato sono indicati come non verificati. Gli hash completi vengono scritti a blocchi; gli
 hash parziali non vengono salvati.
 
 Con **Annulla** si interrompe la scoperta di nuovi file e l'hashing in corso; le
@@ -146,8 +154,11 @@ Per eseguire i test dell'interfaccia senza un display, impostare
   timeout del canale è 120 secondi.
 - I file remoti sono letti tramite SFTP in finestre pipelined; il parallelismo
   riguarda i file e valori elevati possono sovraccaricare server o connessione.
-- Errori di lettura locale interrompono la scansione anziché produrre un
-  confronto incompleto.
+- Se una connessione SFTP cade durante il calcolo degli hash viene riaperta, con
+  un massimo di tre tentativi. Se il server non è più raggiungibile la scansione
+  termina con un errore.
+- Gli errori nell'elenco delle directory interrompono la scansione; gli errori
+  di lettura di un singolo file vengono registrati e riportati nel rapporto.
 - Non rinominare o spostare l'applicazione o il virtual environment durante una
   scansione. Dopo uno spostamento, riavviare l'applicazione dalla nuova
   posizione.

@@ -109,6 +109,7 @@ class ShutdownTests(unittest.TestCase):
                 "only_remote": [],
                 "only_local": [],
                 "different": [],
+                "unverified": [],
             },
             "report_path": "/tmp/report.xlsx",
         })

@@ -96,6 +96,8 @@ class ReportTests(unittest.TestCase):
             summary = dict(workbook["Riepilogo"].iter_rows(
                 min_row=2, values_only=True
             ))
+            self.assertEqual(summary["Stato scansione"], "Sconosciuto")
+            self.assertIn("versione precedente", summary["Avviso"])
             self.assertEqual(summary["Solo remoti"], 1)
             self.assertEqual(summary["Solo locali"], 1)
             self.assertEqual(

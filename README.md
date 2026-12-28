@@ -56,7 +56,8 @@ Do not install packages into the system Python with `sudo pip`.
 2. Select the local backup directory and a path for the SQLite database.
 3. Start with the default parallelism setting (4).
 4. Select **Avvia scansione e confronto** (Start scan and compare). An Excel
-   report is automatically created next to the database when the scan finishes.
+   report named `YYYY-MM-DD-HHMMSS-report_confronto.xlsx` is automatically
+   created next to the database when the scan finishes.
 5. To regenerate a report from saved results, select
    **Confronta database / Esporta Excel** (Compare database / Export Excel).
    This does not reconnect to the SFTP server.
@@ -65,11 +66,18 @@ The report includes the paths and values observed on both sides, including file
 sizes, available dates, SHA-256, and CRC32. Date differences are shown as
 metadata but do not by themselves make a file substantively different.
 
+Files present on both sides but unreadable on at least one are reported as
+**Non verificato** (Not verified) with the reason, not as missing. The summary
+includes the scan status and any warnings.
+
 ## Results and cancellation
 
-The database contains `remote_files` and `local_files` tables. Starting a new
-scan deletes the previous results, so the database retains only the current
-scan. Completed hashes are written in batches; partial hashes are not saved.
+The database contains the results (`remote_files` and `local_files`), the scan
+status (`scans`), and errors for individual files (`scan_errors`). The last
+completed scan is deleted only when a new one completes: if the new scan is
+cancelled or fails, **Confronta database / Esporta Excel** still uses the
+completed one and says so. If only an incomplete scan exists, files found on one
+side only are reported as not verified. Completed hashes are written in batches; partial hashes are not saved.
 
 Selecting **Annulla** (Cancel) stops discovery of new files and ongoing hashing.
 SFTP connections are closed to unblock stalled reads. Complete results already
@@ -140,8 +148,10 @@ Set `QT_QPA_PLATFORM=offscreen` to run UI tests without a display.
   timeout is 120 seconds.
 - Remote files are read over SFTP in pipelined windows. Parallelism applies to
   files; high values can overload the server or connection.
-- Local read errors stop the scan rather than producing an incomplete
-  comparison.
+- An SFTP connection that drops while hashing is reopened, with at most three
+  attempts. If the server can no longer be reached, the scan ends with an error.
+- Directory listing errors stop the scan; errors reading an individual file are
+  recorded and included in the report.
 - Do not rename or move the application or its virtual environment while a
   scan is running. After moving it, restart the application from its new
   location.

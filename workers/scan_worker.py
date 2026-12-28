@@ -5,23 +5,24 @@ import threading
 import traceback
 import uuid
 from datetime import datetime, timezone
-from pathlib import Path
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 
 import paramiko
 from PySide6.QtCore import QThread, Signal
 
-from models.database import Database
+from models.database import STATUS_CANCELLED, STATUS_FAILED, Database
 from models.hasher import (
     SFTP_MAX_CONCURRENT_REQUESTS,
     digest_sftp_stream,
     digest_stream,
     iso_from_epoch,
 )
-from models.report import generate_comparison_report
+from models.report import default_report_path, generate_comparison_report
 
 SFTP_CHANNEL_TIMEOUT = 120
 SFTP_LIST_READ_AHEADS = 1
+# Attese in secondi prima di ogni nuovo tentativo dopo un errore di connessione.
+SFTP_RETRY_DELAYS = (1, 5)
 
 def now_iso():
     return datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds")
@@ -87,6 +88,26 @@ def remote_inventory(sftp, root, check_cancelled, report_directory):
 class ScanCancelled(Exception):
     pass
 
+
+class RemoteConnectionLost(Exception):
+    """The SFTP server can no longer be reached: the scan cannot continue."""
+
+
+def is_connection_error(exc, client, sftp):
+    """Tell a broken connection from an error about a single file."""
+    if isinstance(exc, (
+        paramiko.SSHException, paramiko.SFTPError,
+        EOFError, TimeoutError, ConnectionError,
+    )):
+        return True
+    transport = client.get_transport()
+    return (
+        transport is None
+        or not transport.is_active()
+        or sftp.get_channel().closed
+    )
+
+
 class ScanWorker(QThread):
     progress = Signal(int, str)
     completed = Signal(object)
@@ -108,6 +129,7 @@ class ScanWorker(QThread):
         self._client_lock = threading.Lock()
         self._active_clients = []
         self._database = None
+        self._scan_id = None
 
     def cancel(self):
         self._cancel_event.set()
@@ -195,9 +217,13 @@ class ScanWorker(QThread):
 
     def process_hashes(
         self, items, hash_function, table, label, progress_base, progress_span,
-        total=None,
+        total=None, error_row=None,
     ):
-        """Hash with bounded parallel work and persist completed rows in batches."""
+        """Hash with bounded parallel work and persist completed rows in batches.
+
+        ``error_row(item, message)`` builds the database row for a file that
+        could not be read.
+        """
         buffer_size = max(1, int(self.config["parallel"]) * 20)
         self._done = 0
         self._discovered = 0
@@ -208,7 +234,9 @@ class ScanWorker(QThread):
 
         iterator = iter(items)
         pending = set()
+        items_by_future = {}
         rows = []
+        error_rows = []
         errors = []
         successful = 0
         discovered = 0
@@ -217,6 +245,9 @@ class ScanWorker(QThread):
         pipeline_error = None
 
         def flush_rows():
+            if error_rows:
+                self._database.insert_errors(error_rows)
+                error_rows.clear()
             if not rows:
                 return
             count = len(rows)
@@ -271,7 +302,9 @@ class ScanWorker(QThread):
                                 break
                             discovered += 1
                             self._discovered = discovered
-                            pending.add(pool.submit(hash_function, item))
+                            future = pool.submit(hash_function, item)
+                            items_by_future[future] = item
+                            pending.add(future)
 
                     if exhausted and not total_reported:
                         total_reported = True
@@ -294,6 +327,7 @@ class ScanWorker(QThread):
 
                     completed, pending = wait(pending, return_when=FIRST_COMPLETED)
                     for future in completed:
+                        item = items_by_future.pop(future)
                         if future.cancelled():
                             continue
                         try:
@@ -301,8 +335,26 @@ class ScanWorker(QThread):
                         except ScanCancelled:
                             if not self._cancel_event.is_set():
                                 errors.append("Calcolo hash interrotto.")
+                        except RemoteConnectionLost as exc:
+                            if pipeline_error is None:
+                                pipeline_error = exc
+                                self.set_phase(
+                                    str(exc),
+                                    -1 if self._indeterminate else progress_base,
+                                )
+                            exhausted = True
+                            for other in pending:
+                                other.cancel()
                         except Exception as exc:
-                            errors.append(str(exc))
+                            # Dopo un annullamento gli errori derivano dalla
+                            # chiusura delle connessioni, non dai file.
+                            if not self._cancel_event.is_set():
+                                message = f"{type(exc).__name__}: {exc}"
+                                errors.append(f"{item}: {message}")
+                                if error_row is not None:
+                                    row = error_row(item, message)
+                                    errors[-1] = f"{row[3]}: {message}"
+                                    error_rows.append(row)
                         else:
                             rows.append(row)
                             successful += 1
@@ -324,9 +376,11 @@ class ScanWorker(QThread):
         try:
             self._run_scan()
         except ScanCancelled:
+            self._record_interruption(STATUS_CANCELLED)
             self.cancelled.emit()
         except Exception as exc:
             details = traceback.format_exc()
+            self._record_interruption(STATUS_FAILED)
             self.failed.emit(
                 f"Fase: {self._phase}\n"
                 f"{type(exc).__name__}: {exc}\n\n{details}"
@@ -334,15 +388,18 @@ class ScanWorker(QThread):
         finally:
             self.close_active_clients()
 
+    def _record_interruption(self, status):
+        if self._scan_id is None:
+            return
+        try:
+            self._database.interrupt_scan(self._scan_id, status, now_iso())
+        except Exception:
+            # Lo stato resta "running", letto comunque come incompleto: non
+            # nascondere l'errore che ha fermato la scansione.
+            pass
+
     def _run_scan(self):
         cfg = self.config
-        self.set_phase("Inizializzazione e pulizia del database...")
-        db = Database(cfg["database"])
-        db.initialize()
-        self._database = db
-        db.clear_files()
-        self.check_cancelled()
-
         self.set_phase("Validazione cartelle e chiave...")
         local_root = os.path.abspath(os.path.expanduser(cfg["local_root"]))
         if not os.path.isdir(local_root):
@@ -352,6 +409,14 @@ class ScanWorker(QThread):
 
         scan_id = str(uuid.uuid4())
         timestamp = now_iso()
+
+        self.set_phase("Inizializzazione del database...")
+        db = Database(cfg["database"])
+        db.initialize()
+        self._database = db
+        db.start_scan(scan_id, timestamp)
+        self._scan_id = scan_id
+        self.check_cancelled()
 
         self.set_phase("Lettura inventario locale...")
         local_paths = local_inventory(local_root, self.check_cancelled)
@@ -372,19 +437,22 @@ class ScanWorker(QThread):
                 size, iso_from_epoch(birth), iso_from_epoch(st.st_mtime), sha, crc
             )
 
+        def local_error(path, message):
+            return (
+                scan_id, "local", os.path.relpath(path, local_root), path, message
+            )
+
         self.set_phase(f"Calcolo hash locali: {len(local_paths)} file...")
         local_result = self.process_hashes(
             local_paths, hash_local, "local_files", "Hash locale", 0, 40,
-            total=len(local_paths),
+            total=len(local_paths), error_row=local_error,
         )
         self.set_phase(
             f"Hash locali completati: {local_result[0]}/{len(local_paths)} file salvati nel database.",
             40,
         )
 
-        if local_result[3] or self._cancel_event.is_set():
-            self.cancelled.emit()
-            return
+        self.check_cancelled()
 
         self.set_phase("Connessione SSH e scansione remota progressiva...", -1)
         # La chiave host deve già essere presente in known_hosts.
@@ -394,24 +462,76 @@ class ScanWorker(QThread):
         remote_clients_lock = threading.Lock()
         remote_thread_state = threading.local()
 
-        def hash_remote(item):
+        def wait_before_retry(delay):
+            self._cancel_event.wait(delay)
             self.check_cancelled()
-            path, listed_attr = item
-            if not hasattr(remote_thread_state, "client"):
-                client = self.connect_ssh()
+
+        def open_remote_connection():
+            client = self.connect_ssh()
+            try:
+                sftp = client.open_sftp()
+                sftp.get_channel().settimeout(SFTP_CHANNEL_TIMEOUT)
+                self.check_cancelled()
+            except Exception:
+                self.release_client(client)
+                raise
+            with remote_clients_lock:
+                remote_clients.append((client, sftp))
+            return client, sftp
+
+        def thread_connection():
+            """Return this thread's connection, opening it when necessary."""
+            connection = getattr(remote_thread_state, "connection", None)
+            if connection is not None:
+                return connection
+            for delay in (*SFTP_RETRY_DELAYS, None):
                 try:
-                    sftp = client.open_sftp()
-                    sftp.get_channel().settimeout(SFTP_CHANNEL_TIMEOUT)
-                    self.check_cancelled()
-                except Exception:
-                    self.release_client(client)
+                    connection = open_remote_connection()
+                    break
+                except ScanCancelled:
                     raise
-                remote_thread_state.client = client
-                remote_thread_state.sftp = sftp
-                with remote_clients_lock:
-                    remote_clients.append((client, sftp))
-            sftp = remote_thread_state.sftp
-            self.check_cancelled()
+                except Exception as exc:
+                    self.check_cancelled()
+                    # Ripetere un'autenticazione rifiutata può far bloccare
+                    # l'indirizzo dal server.
+                    if delay is None or isinstance(exc, (
+                        paramiko.AuthenticationException,
+                        paramiko.BadHostKeyException,
+                    )):
+                        raise RemoteConnectionLost(
+                            "Connessione SFTP non ristabilita: "
+                            f"{type(exc).__name__}: {exc}"
+                        ) from exc
+                wait_before_retry(delay)
+            remote_thread_state.connection = connection
+            return connection
+
+        def discard_thread_connection():
+            connection = remote_thread_state.connection
+            remote_thread_state.connection = None
+            with remote_clients_lock:
+                remote_clients.remove(connection)
+            self.release_client(connection[0])
+
+        def hash_remote(item):
+            for delay in (*SFTP_RETRY_DELAYS, None):
+                self.check_cancelled()
+                client, sftp = thread_connection()
+                try:
+                    return hash_remote_file(sftp, item)
+                except ScanCancelled:
+                    raise
+                except Exception as exc:
+                    self.check_cancelled()
+                    if not is_connection_error(exc, client, sftp):
+                        raise
+                    discard_thread_connection()
+                    if delay is None:
+                        raise
+                wait_before_retry(delay)
+
+        def hash_remote_file(sftp, item):
+            path, listed_attr = item
             with sftp.open(path, "rb") as stream:
                 if listed_attr.st_size is None or listed_attr.st_size < 0:
                     size, sha, crc = digest_stream(
@@ -434,6 +554,13 @@ class ScanWorker(QThread):
             return (
                 scan_id, timestamp, parent, posixpath.basename(path), path,
                 size, None, iso_from_epoch(listed_attr.st_mtime), sha, crc
+            )
+
+        def remote_error(item, message):
+            path = item[0]
+            return (
+                scan_id, "remote", posixpath.relpath(path, cfg["remote_root"]),
+                path, message,
             )
 
         try:
@@ -463,7 +590,7 @@ class ScanWorker(QThread):
             )
             remote_result = self.process_hashes(
                 remote_items, hash_remote, "remote_files", "Hash remoto SFTP",
-                40, 40,
+                40, 40, error_row=remote_error,
             )
         finally:
             if inv_sftp is not None:
@@ -479,11 +606,8 @@ class ScanWorker(QThread):
                     pass
                 self.release_client(client)
 
-        if remote_result[3] or self._cancel_event.is_set():
-            self.cancelled.emit()
-            return
-
         self.check_cancelled()
+        db.complete_scan(scan_id, now_iso())
         self.set_phase("Confronto dei risultati e generazione del rapporto Excel...", 80)
 
         def report_progress(phase, done, total):
@@ -495,10 +619,7 @@ class ScanWorker(QThread):
                 label = "Esportazione Excel"
             self.progress.emit(value, f"{label}: {done}/{total}")
 
-        database_path = Path(cfg["database"]).expanduser()
-        report_output = database_path.with_name(
-            f"{database_path.stem}_confronto_{scan_id}.xlsx"
-        )
+        report_output = default_report_path(cfg["database"])
         comparison, report_path = generate_comparison_report(
             db,
             report_output,

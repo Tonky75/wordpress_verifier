@@ -34,7 +34,41 @@ CREATE TABLE IF NOT EXISTS local_files (
 );
 CREATE INDEX IF NOT EXISTS idx_local_scan_path
     ON local_files(scan_id, full_path);
+
+CREATE TABLE IF NOT EXISTS scans (
+    scan_id TEXT PRIMARY KEY,
+    started_at TEXT NOT NULL,
+    finished_at TEXT,
+    status TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS scan_errors (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    scan_id TEXT NOT NULL,
+    side TEXT NOT NULL,
+    relative_path TEXT NOT NULL,
+    full_path TEXT NOT NULL,
+    message TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_errors_scan
+    ON scan_errors(scan_id);
 """
+
+STATUS_RUNNING = "running"
+STATUS_COMPLETED = "completed"
+STATUS_CANCELLED = "cancelled"
+STATUS_FAILED = "failed"
+
+# Una scansione ancora "running" quando viene letta è stata interrotta
+# bruscamente, ad esempio da un arresto dell'applicazione.
+STATUS_LABELS = {
+    STATUS_RUNNING: "Interrotta",
+    STATUS_COMPLETED: "Completa",
+    STATUS_CANCELLED: "Annullata",
+    STATUS_FAILED: "Non riuscita",
+    None: "Sconosciuto",
+}
+SCAN_TABLES = ("remote_files", "local_files", "scan_errors", "scans")
 
 class Database:
     def __init__(self, filename):
@@ -51,11 +85,59 @@ class Database:
         with self.connect() as con:
             con.executescript(SCHEMA)
 
-    def clear_files(self):
-        """Remove all scan results while preserving the database schema."""
+    def start_scan(self, scan_id, started_at):
+        """Register a scan, discarding older incomplete ones only.
+
+        The last completed scan is kept until the new one completes.
+        """
         with self.connect() as con:
-            con.execute("DELETE FROM remote_files")
-            con.execute("DELETE FROM local_files")
+            for table in SCAN_TABLES:
+                con.execute(
+                    f"""DELETE FROM {table} WHERE scan_id IN (
+                        SELECT scan_id FROM scans WHERE status<>?)""",
+                    (STATUS_COMPLETED,),
+                )
+            con.execute(
+                "INSERT INTO scans (scan_id, started_at, status) VALUES (?, ?, ?)",
+                (scan_id, started_at, STATUS_RUNNING),
+            )
+
+    def complete_scan(self, scan_id, finished_at):
+        """Mark a scan as completed and discard every other scan."""
+        with self.connect() as con:
+            con.execute(
+                "UPDATE scans SET status=?, finished_at=? WHERE scan_id=?",
+                (STATUS_COMPLETED, finished_at, scan_id),
+            )
+            for table in SCAN_TABLES:
+                con.execute(f"DELETE FROM {table} WHERE scan_id<>?", (scan_id,))
+
+    def interrupt_scan(self, scan_id, status, finished_at):
+        """Record why a scan stopped, unless it had already completed."""
+        with self.connect() as con:
+            con.execute(
+                """UPDATE scans SET status=?, finished_at=?
+                   WHERE scan_id=? AND status=?""",
+                (status, finished_at, scan_id, STATUS_RUNNING),
+            )
+
+    def insert_errors(self, rows):
+        with self.connect() as con:
+            con.executemany(
+                """INSERT INTO scan_errors
+                   (scan_id, side, relative_path, full_path, message)
+                   VALUES (?, ?, ?, ?, ?)""",
+                rows,
+            )
+
+    @staticmethod
+    def _has_scan_tables(con):
+        """Databases created by earlier versions lack the status tables."""
+        found = con.execute(
+            """SELECT COUNT(*) FROM sqlite_master
+               WHERE type='table' AND name IN ('scans', 'scan_errors')"""
+        ).fetchone()[0]
+        return found == 2
 
     def insert_many(self, table, rows):
         if table not in ("remote_files", "local_files"):
@@ -68,7 +150,13 @@ class Database:
             con.executemany(sql, rows)
 
     def latest_scan_id(self):
+        """Return the last completed scan, or else the most recent one."""
         with self.connect() as con:
+            scans = []
+            if self._has_scan_tables(con):
+                scans = con.execute(
+                    "SELECT scan_id, started_at, status FROM scans"
+                ).fetchall()
             rows = con.execute("""
                 SELECT scan_id, MAX(timestamp) AS last_seen
                 FROM (
@@ -78,6 +166,8 @@ class Database:
                 )
                 GROUP BY scan_id
             """).fetchall()
+        completed = [row[:2] for row in scans if row[2] == STATUS_COMPLETED]
+        rows = completed or rows + [row[:2] for row in scans]
         if not rows:
             return None
         return max(
@@ -88,7 +178,8 @@ class Database:
     def compare_detailed(
         self, scan_id=None, check_cancelled=None, progress_callback=None
     ):
-        if scan_id is None:
+        automatic = scan_id is None
+        if automatic:
             scan_id = self.latest_scan_id()
         if scan_id is None:
             raise ValueError("Il database non contiene risultati di scansione.")
@@ -106,6 +197,44 @@ class Database:
                    FROM local_files WHERE scan_id=?""",
                 (scan_id,),
             ).fetchall()
+            scan = None
+            error_rows = []
+            newer_incomplete = False
+            if self._has_scan_tables(con):
+                scan = con.execute(
+                    "SELECT status, started_at FROM scans WHERE scan_id=?",
+                    (scan_id,),
+                ).fetchone()
+                error_rows = con.execute(
+                    """SELECT side, relative_path, full_path, message
+                       FROM scan_errors WHERE scan_id=?""",
+                    (scan_id,),
+                ).fetchall()
+                # start_scan e complete_scan garantiscono che una scansione
+                # incompleta accanto a una completa sia sempre più recente.
+                newer_incomplete = automatic and con.execute(
+                    "SELECT 1 FROM scans WHERE scan_id<>? AND status<>?",
+                    (scan_id, STATUS_COMPLETED),
+                ).fetchone() is not None
+
+        status, started_at = scan or (None, None)
+        incomplete = status not in (None, STATUS_COMPLETED)
+        warnings = []
+        if incomplete:
+            warnings.append(
+                "Scansione incompleta: i file trovati su un solo lato sono "
+                "indicati come non verificati."
+            )
+        elif status is None:
+            warnings.append(
+                "Stato della scansione sconosciuto (database di una versione "
+                "precedente): i risultati potrebbero essere incompleti."
+            )
+        elif newer_incomplete:
+            warnings.append(
+                "La scansione più recente non è stata completata: questi "
+                "risultati sono dell'ultima scansione completa."
+            )
 
         def as_map(rows, is_local):
             records = {}
@@ -125,8 +254,23 @@ class Database:
 
         remote = as_map(remote_rows, is_local=False)
         local = as_map(local_rows, is_local=True)
-        only_remote = sorted(remote.keys() - local.keys())
-        only_local = sorted(local.keys() - remote.keys())
+        errors = {"remote": {}, "local": {}}
+        for side, path, full_path, message in error_rows:
+            if side == "local":
+                path = path.replace("\\", "/")
+            errors[side][path] = message
+            # Il file esiste, ma dimensione e hash non sono disponibili.
+            (remote if side == "remote" else local)[path] = {
+                "full_path": full_path,
+                "size": None,
+                "creation_date": None,
+                "modified_date": None,
+                "sha256": None,
+                "crc32": None,
+            }
+        only_remote = []
+        only_local = []
+        unverified = []
         paths = sorted(remote.keys() | local.keys())
         differences = []
         different = []
@@ -138,21 +282,40 @@ class Database:
                 check_cancelled()
             remote_record = remote.get(path)
             local_record = local.get(path)
-            if remote_record is None:
+            read_errors = [
+                f"{label}: {errors[side][path]}"
+                for side, label in (
+                    ("remote", "Lettura remota non riuscita"),
+                    ("local", "Lettura locale non riuscita"),
+                )
+                if path in errors[side]
+            ]
+            if remote_record is None or local_record is None:
+                if remote_record is None:
+                    kind, group = "Solo locale", only_local
+                    absence = "Assente sul server"
+                else:
+                    kind, group = "Solo remoto", only_remote
+                    absence = "Assente in locale"
+                if incomplete:
+                    kind, group = "Non verificato", unverified
+                    absence += " non confermato (scansione incompleta)"
+                group.append(path)
                 differences.append({
                     "path": path,
-                    "kind": "Solo locale",
-                    "fields": ["Assente sul server"],
-                    "remote": None,
+                    "kind": kind,
+                    "fields": [absence, *read_errors],
+                    "remote": remote_record,
                     "local": local_record,
                 })
-            elif local_record is None:
+            elif read_errors:
+                unverified.append(path)
                 differences.append({
                     "path": path,
-                    "kind": "Solo remoto",
-                    "fields": ["Assente in locale"],
+                    "kind": "Non verificato",
+                    "fields": read_errors,
                     "remote": remote_record,
-                    "local": None,
+                    "local": local_record,
                 })
             else:
                 changed_fields = []
@@ -183,11 +346,15 @@ class Database:
 
         return {
             "scan_id": scan_id,
+            "started_at": started_at,
+            "status_label": STATUS_LABELS.get(status, status),
+            "warnings": warnings,
             "remote_count": len(remote),
             "local_count": len(local),
             "only_remote": only_remote,
             "only_local": only_local,
             "different": different,
+            "unverified": unverified,
             "differences": differences,
             "identical": identical,
         }
