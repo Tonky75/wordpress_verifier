@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<title>Guida di WordPress Backup Verifier</title>
+</head>
+<body>
+<h1><a name="indice"></a>Guida di WordPress Backup Verifier</h1>
+<p>L'applicazione confronta i file di un backup WordPress presente sul computer
+con quelli presenti sul server, e crea un rapporto Excel con le differenze.
+<b>Non modifica, non cancella e non sincronizza alcun file</b>, né sul computer
+né sul server.</p>
+
+<h3>Indice</h3>
+<ol>
+<li><a href="#avvio-rapido">Avvio rapido</a></li>
+<li><a href="#preparazione">Preparare la connessione SSH</a></li>
+<li><a href="#campi">I campi della finestra principale</a></li>
+<li><a href="#comandi">Menù, toolbar e scorciatoie</a></li>
+<li><a href="#configurazioni">Gestione configurazioni</a></li>
+<li><a href="#scansione">Scansione e annullamento</a></li>
+<li><a href="#risultati">Leggere i risultati</a></li>
+<li><a href="#rapporto">Il rapporto Excel</a></li>
+<li><a href="#problemi">Problemi frequenti</a></li>
+<li><a href="#sicurezza">Sicurezza e privacy</a></li>
+<li><a href="#limiti">Che cosa non viene verificato</a></li>
+</ol>
+
+<h2><a name="avvio-rapido"></a>1. Avvio rapido</h2>
+<ol>
+<li>Compila i campi della finestra principale, oppure apri
+<b>Gestione configurazioni</b> e premi <b>Usa</b> su una configurazione
+salvata.</li>
+<li>Premi <b>Avvia scansione</b>.</li>
+<li>Attendi il termine: il riepilogo appare nella finestra e il rapporto Excel
+viene creato accanto al database.</li>
+</ol>
+<p>Per risultati coerenti, non modificare il sito o il backup durante la
+scansione.</p>
+
+<h2><a name="preparazione"></a>2. Preparare la connessione SSH</h2>
+<p>Servono un server raggiungibile via SFTP e una <b>chiave privata SSH</b>
+autorizzata. L'accesso con la sola password del server non è previsto.</p>
+<p>Il server deve essere già conosciuto dal computer, cioè presente nel file
+<code>~/.ssh/known_hosts</code>. Se non lo è, collegati una volta dal
+terminale, sostituendo porta, utente e server con i tuoi:</p>
+<pre>ssh -p 22 utente@server.example</pre>
+<p>Prima di rispondere <i>yes</i>, confronta l'impronta mostrata con quella
+fornita dal gestore del server: è il controllo che ti protegge da un server
+che si spaccia per il tuo.</p>
+
+<h2><a name="campi"></a>3. I campi della finestra principale</h2>
+<table border="1" cellspacing="0" cellpadding="5">
+<tr><th align="left">Campo</th><th align="left">Che cosa inserire</th></tr>
+<tr><td>Server</td><td>Nome o indirizzo del server, senza <code>sftp://</code></td></tr>
+<tr><td>Porta SSH</td><td>Di solito 22</td></tr>
+<tr><td>Utente</td><td>Nome utente SSH</td></tr>
+<tr><td>Chiave privata</td><td>File della chiave privata, non quello che termina
+con <code>.pub</code></td></tr>
+<tr><td>Passphrase chiave</td><td>Solo se la chiave è protetta da passphrase</td></tr>
+<tr><td>Cartella remota</td><td>Cartella del sito sul server</td></tr>
+<tr><td>Cartella locale</td><td>Cartella del backup che corrisponde a quella
+remota</td></tr>
+<tr><td>Database SQLite</td><td>File in cui l'applicazione salva i risultati. Se
+non esiste viene creato. Non è il database di WordPress</td></tr>
+<tr><td>Operazioni parallele</td><td>Quanti file elaborare insieme. Parti da 4:
+valori alti possono sovraccaricare il server</td></tr>
+</table>
+<p>Le due cartelle devono essere allo stesso livello: se quella remota contiene
+<code>wp-content</code>, anche quella locale deve contenerla direttamente. In
+caso contrario quasi tutti i file risulteranno mancanti.</p>
+<p>Salva il database fuori dalla cartella del backup, altrimenti verrebbe
+confrontato anch'esso.</p>
+
+<h2><a name="comandi"></a>4. Menù, toolbar e scorciatoie</h2>
+<table border="1" cellspacing="0" cellpadding="5">
+<tr><th align="left">Comando</th><th align="left">Menù</th><th align="left">Tasti</th></tr>
+<tr><td>Gestione configurazioni</td><td>File</td><td>Ctrl+G</td></tr>
+<tr><td>Esci</td><td>File</td><td>Ctrl+Q</td></tr>
+<tr><td>Avvia scansione e confronto</td><td>Operazioni</td><td>F5</td></tr>
+<tr><td>Confronta database / Esporta Excel</td><td>Operazioni</td><td>Ctrl+E</td></tr>
+<tr><td>Annulla operazione</td><td>Operazioni</td><td>-</td></tr>
+<tr><td>Mostra o nascondi la toolbar</td><td>Visualizza</td><td>-</td></tr>
+<tr><td>Guida</td><td>Aiuto</td><td>F1</td></tr>
+<tr><td>Informazioni</td><td>Aiuto</td><td>-</td></tr>
+</table>
+<p>I comandi principali sono anche nella toolbar. Quelli non utilizzabili in un
+dato momento appaiono disattivati.</p>
+
+<h2><a name="configurazioni"></a>5. Gestione configurazioni</h2>
+<p>Permette di salvare i dati di più siti e di richiamarli. Al primo utilizzo
+scegli una <b>password principale</b> di almeno 12 caratteri; in seguito verrà
+richiesta ogni volta che apri la finestra.</p>
+<ul>
+<li><b>Nuova</b>: configurazione vuota.</li>
+<li><b>Dai campi attuali</b>: nuova configurazione con i valori della finestra
+principale.</li>
+<li><b>Duplica</b>: copia di quella selezionata.</li>
+<li><b>Elimina</b>: rimuove quella selezionata, dopo conferma.</li>
+<li><b>Salva</b>: registra le modifiche, compreso il nome.</li>
+<li><b>Usa</b>, o doppio clic: compila la finestra principale. La scansione non
+parte da sola.</li>
+<li><b>Cambia password principale</b>: vale per tutte le configurazioni.</li>
+</ul>
+<p>Usa un <b>database diverso per ogni sito</b>: una scansione completa elimina i
+risultati precedenti presenti nello stesso database.</p>
+<p><b>Attenzione:</b> la password principale non è recuperabile. Se la dimentichi
+puoi solo eliminare tutte le configurazioni e ricominciare.</p>
+
+<h2><a name="scansione"></a>6. Scansione e annullamento</h2>
+<p>La scansione legge i file locali, poi scarica in lettura quelli remoti per
+calcolarne l'impronta (hash), infine li confronta. I file remoti vengono letti
+per intero: con siti grandi può servire molto tempo.</p>
+<p>Durante la lettura remota la barra può scorrere senza percentuale, perché il
+numero totale di file non è ancora noto.</p>
+<p>Se la connessione cade viene riaperta automaticamente, con un massimo di tre
+tentativi. <b>Annulla</b> ferma l'operazione; chiudere la finestra ha lo stesso
+effetto.</p>
+<p>I risultati dell'ultima scansione completa restano disponibili finché una nuova
+scansione non arriva al termine.</p>
+
+<h2><a name="risultati"></a>7. Leggere i risultati</h2>
+<table border="1" cellspacing="0" cellpadding="5">
+<tr><th align="left">Voce</th><th align="left">Significato</th></tr>
+<tr><td>Identici</td><td>Stessa dimensione e stesso contenuto</td></tr>
+<tr><td>Solo remoti</td><td>Presenti sul server ma non nel backup</td></tr>
+<tr><td>Solo locali</td><td>Presenti nel backup ma non sul server</td></tr>
+<tr><td>Hash differenti</td><td>Presenti su entrambi i lati, con contenuto
+diverso</td></tr>
+<tr><td>Non verificati</td><td>Il confronto non è stato possibile: il file non si è
+potuto leggere, oppure la scansione è incompleta. <b>Non significa che il file
+manchi</b></td></tr>
+</table>
+<p>Una data di modifica diversa, da sola, non viene considerata una
+differenza.</p>
+<p>Su un sito attivo alcune differenze sono normali: per esempio i file di cache, i
+log e quanto caricato o aggiornato dopo il backup.</p>
+
+<h2><a name="rapporto"></a>8. Il rapporto Excel</h2>
+<p>Il nome contiene data e ora di creazione, per esempio
+<code>2026-12-28-153045-report_confronto.xlsx</code>. Contiene due fogli:</p>
+<ul>
+<li><b>Riepilogo</b>: conteggi, stato della scansione ed eventuali avvisi.</li>
+<li><b>Differenze</b>: un file per riga, con il tipo di differenza, i percorsi, le
+dimensioni, le date e gli hash. I file identici non sono elencati.</li>
+</ul>
+<p><b>Confronta database / Esporta Excel</b> ricrea il rapporto dai risultati già
+salvati, senza ricollegarsi al server. Se l'ultima scansione non è arrivata al
+termine, usa la precedente completa e lo segnala.</p>
+
+<h2><a name="problemi"></a>9. Problemi frequenti</h2>
+<h4>Il server non è presente in known_hosts</h4>
+<p>Segui le indicazioni in <a href="#preparazione">Preparare la connessione
+SSH</a>.</p>
+<h4>La chiave del server non corrisponde</h4>
+<p>Il server presenta un'identità diversa da quella nota. Può dipendere da una
+reinstallazione, ma anche da un'intercettazione: chiedi conferma al gestore prima
+di aggiornare <code>known_hosts</code>.</p>
+<h4>Autenticazione non riuscita</h4>
+<p>Controlla utente, chiave privata e passphrase, e che la chiave pubblica sia
+autorizzata sul server.</p>
+<h4>Connessione SFTP non ristabilita</h4>
+<p>Il server non risponde più. Riduci le <b>Operazioni parallele</b> e
+riprova.</p>
+<h4>Quasi tutti i file risultano mancanti</h4>
+<p>Probabilmente le due cartelle non sono allo stesso livello: vedi
+<a href="#campi">I campi della finestra principale</a>.</p>
+<h4>Molti file non verificati</h4>
+<p>La colonna <b>Differenze</b> del rapporto indica il motivo, per esempio i
+permessi di lettura mancanti.</p>
+<h4>Il rapporto riporta "Stato scansione: Sconosciuto"</h4>
+<p>I risultati provengono da una versione precedente dell'applicazione. Esegui una
+nuova scansione.</p>
+<h4>Password delle configurazioni errata o file danneggiato</h4>
+<p>Controlla la password e riprova. Se il file è danneggiato e il messaggio indica
+una copia di sicurezza, chiudi l'applicazione e copiala al posto di
+<code>config.enc.json</code>, nella stessa cartella.</p>
+
+<h2><a name="sicurezza"></a>10. Sicurezza e privacy</h2>
+<ul>
+<li>Le configurazioni, nomi compresi, sono cifrate con AES-256-GCM. La password
+principale non viene memorizzata.</li>
+<li>La chiave privata SSH non viene copiata: è salvato solo il suo percorso.</li>
+<li>L'applicazione si collega solo al server indicato e non invia dati di
+utilizzo.</li>
+<li>Database e rapporti Excel <b>non sono cifrati</b> e contengono nomi e percorsi
+dei file: controllali prima di condividerli.</li>
+</ul>
+
+<h2><a name="limiti"></a>11. Che cosa non viene verificato</h2>
+<ul>
+<li>Il funzionamento del sito o la possibilità di ripristinarlo.</li>
+<li>Il contenuto del database MySQL o MariaDB di WordPress.</li>
+<li>La presenza di malware.</li>
+<li>I collegamenti simbolici, che vengono ignorati.</li>
+</ul>
+<p>Un backup identico al server è una copia fedele dei file, ma per avere un
+ripristino completo serve anche una copia del database di WordPress.</p>
+</body>
+</html>

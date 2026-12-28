@@ -51,6 +51,10 @@ Do not install packages into the system Python with `sudo pip`.
 
 ## Usage
 
+The full guide, in Italian, opens from the **Aiuto > Guida** (Help > Guide)
+menu, the toolbar, or `F1`. It is the file [help/guida.html](help/guida.html),
+which can also be read in a browser.
+
 1. Enter the host, port, username, private-key path, and remote directory.
    Connection fields are not pre-populated.
 2. Select the local backup directory and a path for the SQLite database.

@@ -52,6 +52,9 @@ Non installare dipendenze nel Python di sistema con `sudo pip`.
 
 ## Uso
 
+La guida completa si apre dal menù **Aiuto > Guida**, dalla toolbar o con `F1`.
+È il file [help/guida.html](help/guida.html), consultabile anche con un browser.
+
 1. Inserire host, porta, utente, percorso della chiave privata e directory
    remota; i campi di connessione non hanno valori precompilati.
 2. Scegliere la cartella locale del backup e un percorso per il database SQLite.

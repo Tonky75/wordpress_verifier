@@ -23,12 +23,12 @@ class MainController(QObject):
         self._comparison_active = False
         self._closing = False
         self._last_phase_message = None
-        self.view.start_button.clicked.connect(self.start_scan)
-        self.view.compare_button.clicked.connect(self.start_comparison)
-        self.view.manage_configs_button.clicked.connect(
+        self.view.start_action.triggered.connect(self.start_scan)
+        self.view.compare_action.triggered.connect(self.start_comparison)
+        self.view.manage_configs_action.triggered.connect(
             self.open_config_manager
         )
-        self.view.cancel_button.clicked.connect(self.cancel_scan)
+        self.view.cancel_action.triggered.connect(self.cancel_scan)
         self.view.close_requested.connect(self.request_close)
 
     def _unlock_configurations(self):
@@ -110,7 +110,7 @@ class MainController(QObject):
         else:
             return
         if worker:
-            self.view.cancel_button.setEnabled(False)
+            self.view.cancel_action.setEnabled(False)
             self.view.status.setText("Annullamento in corso...")
             self.view.log.append(f"Richiesta di annullamento {operation} inviata.")
             worker.cancel()
@@ -124,9 +124,9 @@ class MainController(QObject):
             return
 
         self._closing = True
-        self.view.start_button.setEnabled(False)
-        self.view.compare_button.setEnabled(False)
-        self.view.cancel_button.setEnabled(False)
+        self.view.start_action.setEnabled(False)
+        self.view.compare_action.setEnabled(False)
+        self.view.cancel_action.setEnabled(False)
         self.view.status.setText("Annullamento operazione per chiusura...")
         self.view.log.append("Chiusura richiesta: annullamento dell'operazione.")
         if self.worker and self._scan_active:
@@ -153,9 +153,9 @@ class MainController(QObject):
             self.view.allow_close()
             self.view.close()
         elif not self._closing:
-            self.view.start_button.setEnabled(True)
-            self.view.compare_button.setEnabled(True)
-            self.view.cancel_button.setEnabled(False)
+            self.view.start_action.setEnabled(True)
+            self.view.compare_action.setEnabled(True)
+            self.view.cancel_action.setEnabled(False)
 
     @Slot()
     def shutdown(self):
@@ -177,9 +177,9 @@ class MainController(QObject):
             self.view.status.setText("Compila tutti i campi.")
             return
 
-        self.view.start_button.setEnabled(False)
-        self.view.compare_button.setEnabled(False)
-        self.view.cancel_button.setEnabled(True)
+        self.view.start_action.setEnabled(False)
+        self.view.compare_action.setEnabled(False)
+        self.view.cancel_action.setEnabled(True)
         self.view.progress.setValue(0)
         self.view.log.clear()
         self._last_phase_message = None
@@ -212,9 +212,9 @@ class MainController(QObject):
         if Path(output_path).suffix.lower() != ".xlsx":
             output_path = f"{output_path}.xlsx"
 
-        self.view.start_button.setEnabled(False)
-        self.view.compare_button.setEnabled(False)
-        self.view.cancel_button.setEnabled(True)
+        self.view.start_action.setEnabled(False)
+        self.view.compare_action.setEnabled(False)
+        self.view.cancel_action.setEnabled(True)
         self.view.progress.setValue(0)
         self.view.log.clear()
         self._last_phase_message = None
@@ -254,8 +254,8 @@ class MainController(QObject):
     def on_completed(self, result):
         if self._closing:
             return
-        self.view.start_button.setEnabled(True)
-        self.view.cancel_button.setEnabled(False)
+        self.view.start_action.setEnabled(True)
+        self.view.cancel_action.setEnabled(False)
         if self.view.progress.maximum() == 0:
             self.view.progress.setRange(0, 100)
         comp = result["comparison"]
@@ -343,9 +343,9 @@ class MainController(QObject):
     def on_failed(self, message):
         if self._closing:
             return
-        self.view.start_button.setEnabled(True)
-        self.view.compare_button.setEnabled(True)
-        self.view.cancel_button.setEnabled(False)
+        self.view.start_action.setEnabled(True)
+        self.view.compare_action.setEnabled(True)
+        self.view.cancel_action.setEnabled(False)
         if self.view.progress.maximum() == 0:
             self.view.progress.setRange(0, 100)
         first_line = message.splitlines()[0] if message else "Errore non specificato"
@@ -356,9 +356,9 @@ class MainController(QObject):
     def on_cancelled(self):
         if self._closing:
             return
-        self.view.start_button.setEnabled(True)
-        self.view.compare_button.setEnabled(True)
-        self.view.cancel_button.setEnabled(False)
+        self.view.start_action.setEnabled(True)
+        self.view.compare_action.setEnabled(True)
+        self.view.cancel_action.setEnabled(False)
         if self.view.progress.maximum() == 0:
             self.view.progress.setRange(0, 100)
         self.view.progress.setValue(0)
