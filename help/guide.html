@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>WordPress Backup Verifier Guide</title>
+</head>
+<body>
+<h1><a name="indice"></a>WordPress Backup Verifier Guide</h1>
+<p>The application compares the files of a WordPress backup on your computer with
+those on the server, and creates an Excel report of the differences. <b>It does
+not modify, delete, or synchronize any file</b>, on either the computer or the
+server.</p>
+
+<h3>Contents</h3>
+<ol>
+<li><a href="#avvio-rapido">Quick start</a></li>
+<li><a href="#preparazione">Preparing the SSH connection</a></li>
+<li><a href="#campi">The main window fields</a></li>
+<li><a href="#comandi">Menus, toolbar, and shortcuts</a></li>
+<li><a href="#configurazioni">Managing configurations</a></li>
+<li><a href="#scansione">Scanning and cancelling</a></li>
+<li><a href="#risultati">Reading the results</a></li>
+<li><a href="#rapporto">The Excel report</a></li>
+<li><a href="#problemi">Common problems</a></li>
+<li><a href="#sicurezza">Security and privacy</a></li>
+<li><a href="#limiti">What is not checked</a></li>
+<li><a href="#lingue">Changing or translating the language</a></li>
+</ol>
+
+<h2><a name="avvio-rapido"></a>1. Quick start</h2>
+<ol>
+<li>Fill in the main window fields, or open <b>Manage configurations</b> and press
+<b>Use</b> on a saved configuration.</li>
+<li>Press <b>Start scan</b>.</li>
+<li>Wait for it to finish: the summary appears in the window and the Excel report
+is created next to the database.</li>
+</ol>
+<p>For consistent results, do not modify the site or the backup during the
+scan.</p>
+
+<h2><a name="preparazione"></a>2. Preparing the SSH connection</h2>
+<p>You need a server reachable over SFTP and an authorized <b>SSH private
+key</b>. Logging in with only the server password is not supported.</p>
+<p>The server must already be known to your computer, that is, listed in the
+<code>~/.ssh/known_hosts</code> file. If it is not, connect once from the
+terminal, replacing the port, user, and server with your own:</p>
+<pre>ssh -p 22 user@server.example</pre>
+<p>Before answering <i>yes</i>, compare the fingerprint shown with the one given by
+your server provider: this check protects you from a server impersonating
+yours.</p>
+
+<h2><a name="campi"></a>3. The main window fields</h2>
+<table border="1" cellspacing="0" cellpadding="5">
+<tr><th align="left">Field</th><th align="left">What to enter</th></tr>
+<tr><td>Server</td><td>Server name or address, without <code>sftp://</code></td></tr>
+<tr><td>SSH port</td><td>Usually 22</td></tr>
+<tr><td>User</td><td>SSH user name</td></tr>
+<tr><td>Private key</td><td>The private key file, not the one ending in
+<code>.pub</code></td></tr>
+<tr><td>Key passphrase</td><td>Only if the key is protected by a passphrase</td></tr>
+<tr><td>Remote folder</td><td>The site folder on the server</td></tr>
+<tr><td>Local folder</td><td>The backup folder matching the remote one</td></tr>
+<tr><td>SQLite database</td><td>The file where the application saves its results. It
+is created if missing. It is not the WordPress database</td></tr>
+<tr><td>Parallel operations</td><td>How many files to process at once. Start with 4:
+high values can overload the server</td></tr>
+</table>
+<p>The two folders must be at the same level: if the remote one contains
+<code>wp-content</code>, the local one must contain it directly too. Otherwise
+almost every file will be reported as missing.</p>
+<p>Keep the database outside the backup folder, or it will be compared as
+well.</p>
+
+<h2><a name="comandi"></a>4. Menus, toolbar, and shortcuts</h2>
+<table border="1" cellspacing="0" cellpadding="5">
+<tr><th align="left">Command</th><th align="left">Menu</th><th align="left">Keys</th></tr>
+<tr><td>Manage configurations</td><td>File</td><td>Ctrl+G</td></tr>
+<tr><td>Exit</td><td>File</td><td>Ctrl+Q</td></tr>
+<tr><td>Start scan and compare</td><td>Operations</td><td>F5</td></tr>
+<tr><td>Compare database / Export Excel</td><td>Operations</td><td>Ctrl+E</td></tr>
+<tr><td>Cancel operation</td><td>Operations</td><td>-</td></tr>
+<tr><td>Show or hide the toolbar</td><td>View</td><td>-</td></tr>
+<tr><td>Choose or load a language</td><td>Language</td><td>-</td></tr>
+<tr><td>Guide</td><td>Help</td><td>F1</td></tr>
+<tr><td>About</td><td>Help</td><td>-</td></tr>
+</table>
+<p>The main commands are also on the toolbar. Commands that cannot be used at a
+given moment are disabled.</p>
+
+<h2><a name="configurazioni"></a>5. Managing configurations</h2>
+<p>This window saves and recalls the details of several sites. The first time, you
+choose a <b>master password</b> of at least 12 characters; after that it is
+requested every time you open the window.</p>
+<ul>
+<li><b>New</b>: an empty configuration.</li>
+<li><b>From current fields</b>: a new configuration with the main window
+values.</li>
+<li><b>Duplicate</b>: a copy of the selected one.</li>
+<li><b>Delete</b>: removes the selected one, after confirmation.</li>
+<li><b>Save</b>: stores the changes, including the name.</li>
+<li><b>Use</b>, or double click: fills in the main window. The scan does not start
+by itself.</li>
+<li><b>Change master password</b>: applies to all configurations.</li>
+</ul>
+<p>Use a <b>different database for each site</b>: a completed scan deletes the
+previous results stored in the same database.</p>
+<p><b>Warning:</b> the master password cannot be recovered. If you forget it, you
+can only delete all configurations and start over.</p>
+
+<h2><a name="scansione"></a>6. Scanning and cancelling</h2>
+<p>The scan reads the local files, then downloads the remote ones to calculate
+their fingerprint (hash), and finally compares them. Remote files are read in
+full: large sites can take a long time.</p>
+<p>While reading remote files the bar may move without a percentage, because the
+total number of files is not known yet.</p>
+<p>If the connection drops it is reopened automatically, with at most three
+attempts. <b>Cancel</b> stops the operation; closing the window has the same
+effect.</p>
+<p>The results of the last completed scan remain available until a new scan
+completes.</p>
+
+<h2><a name="risultati"></a>7. Reading the results</h2>
+<table border="1" cellspacing="0" cellpadding="5">
+<tr><th align="left">Item</th><th align="left">Meaning</th></tr>
+<tr><td>Identical</td><td>Same size and same content</td></tr>
+<tr><td>Remote only</td><td>On the server but not in the backup</td></tr>
+<tr><td>Local only</td><td>In the backup but not on the server</td></tr>
+<tr><td>Different hashes</td><td>On both sides, with different content</td></tr>
+<tr><td>Not verified</td><td>The comparison was not possible: the file could not be
+read, or the scan is incomplete. <b>It does not mean the file is
+missing</b></td></tr>
+</table>
+<p>A different modification date is not, by itself, considered a difference.</p>
+<p>On an active site some differences are normal: for example cache files, logs, and
+anything uploaded or updated after the backup.</p>
+
+<h2><a name="rapporto"></a>8. The Excel report</h2>
+<p>The name contains the creation date and time, for example
+<code>2026-12-28-153045-report_confronto.xlsx</code>. It has two sheets:</p>
+<ul>
+<li><b>Summary</b>: counts, scan status, and any warnings.</li>
+<li><b>Differences</b>: one file per row, with the type of difference, paths, sizes,
+dates, and hashes. Identical files are not listed.</li>
+</ul>
+<p><b>Compare database / Export Excel</b> recreates the report from the saved
+results, without reconnecting to the server. If the last scan did not complete, it
+uses the previous completed one and says so.</p>
+
+<h2><a name="problemi"></a>9. Common problems</h2>
+<h4>The server is not in known_hosts</h4>
+<p>Follow the instructions in <a href="#preparazione">Preparing the SSH
+connection</a>.</p>
+<h4>The server key does not match</h4>
+<p>The server presents a different identity from the known one. It may have been
+reinstalled, but the connection may also be intercepted: check with your provider
+before updating <code>known_hosts</code>.</p>
+<h4>Authentication failed</h4>
+<p>Check the user, private key, and passphrase, and that the public key is
+authorized on the server.</p>
+<h4>SFTP connection not restored</h4>
+<p>The server no longer responds. Lower <b>Parallel operations</b> and try
+again.</p>
+<h4>Almost every file is reported as missing</h4>
+<p>The two folders are probably not at the same level: see
+<a href="#campi">The main window fields</a>.</p>
+<h4>Many files are not verified</h4>
+<p>The <b>Differences</b> column of the report gives the reason, for example missing
+read permissions.</p>
+<h4>The report says "Scan status: Unknown"</h4>
+<p>The results come from an earlier version of the application. Run a new
+scan.</p>
+<h4>Wrong configuration password or damaged file</h4>
+<p>Check the password and try again. If the file is damaged and the message mentions
+a backup copy, close the application and copy it over
+<code>config.enc.json</code>, in the same folder.</p>
+
+<h2><a name="sicurezza"></a>10. Security and privacy</h2>
+<ul>
+<li>Configurations, including their names, are encrypted with AES-256-GCM. The
+master password is not stored.</li>
+<li>The SSH private key is not copied: only its path is saved.</li>
+<li>The application connects only to the server you specify and sends no usage
+data.</li>
+<li>The database and Excel reports <b>are not encrypted</b> and contain file names
+and paths: check them before sharing.</li>
+</ul>
+
+<h2><a name="limiti"></a>11. What is not checked</h2>
+<ul>
+<li>Whether the site works or can be restored.</li>
+<li>The contents of the WordPress MySQL or MariaDB database.</li>
+<li>The presence of malware.</li>
+<li>Symbolic links, which are ignored.</li>
+</ul>
+<p>A backup identical to the server is a faithful copy of the files, but a complete
+restore also needs a copy of the WordPress database.</p>
+
+<h2><a name="lingue"></a>12. Changing or translating the language</h2>
+<p>With <b>Automatic</b> the application is in Italian if the system is in Italian,
+and in English otherwise. You can choose another language from the <b>Language</b>
+menu: it takes effect the next time the application starts.</p>
+<p>To translate the application or change its texts:</p>
+<ol>
+<li>Choose <b>Export template to translate</b> and save the file with the language
+code as its name, for example <code>de.lang</code>. To customize the English texts
+use a name such as <code>en-custom.lang</code>.</li>
+<li>Open it with a text editor and change only the text to the right of the
+<code>=</code> sign. Leave the placeholders in braces, such as
+<code>{name}</code>, unchanged and save as UTF-8.</li>
+<li>Choose <b>Load language file</b>. The application checks the file, reports any
+errors, and adds it to the menu.</li>
+</ol>
+<p>Missing or incorrect texts are replaced by the built-in ones. To change a
+language later, edit your file and load it again. To remove it, delete the file
+from the folder opened by <b>Open languages folder</b>.</p>
+<p>The guide is available in Italian and English: other languages show the English
+one.</p>
+</body>
+</html>

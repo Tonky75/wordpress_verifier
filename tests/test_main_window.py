@@ -10,10 +10,13 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6.QtCore import QUrl
 from PySide6.QtWidgets import QApplication
 
+from models import i18n
 from controllers.main_controller import MainController
 from models.config_store import ConfigStore
-from views.help_dialog import HELP_PATH, HelpDialog
+from views.help_dialog import HELP_DIR, HelpDialog
 from views.main_window import MainWindow
+
+i18n.set_language("it")
 
 
 class MainWindowCommandTests(unittest.TestCase):
@@ -38,7 +41,7 @@ class MainWindowCommandTests(unittest.TestCase):
             for action in self.window.menuBar().actions()
         }
         self.assertEqual(
-            list(menus), ["File", "Operazioni", "Visualizza", "Aiuto"]
+            list(menus), ["File", "Operazioni", "Visualizza", "Lingua", "Aiuto"]
         )
         in_menus = [action for actions in menus.values() for action in actions]
         for action in self.window.toolbar.actions():
@@ -96,25 +99,32 @@ class MainWindowCommandTests(unittest.TestCase):
 
     def test_missing_help_file_is_reported(self):
         with (
-            patch("views.main_window.HELP_PATH", Path("/missing/guida.html")),
+            patch(
+                "views.main_window.help_path",
+                return_value=Path("/missing/guida.html"),
+            ),
             patch.object(self.window, "show_warning") as show_warning,
         ):
             self.window.help_action.trigger()
         show_warning.assert_called_once()
 
     def test_help_links_and_documented_shortcuts_are_valid(self):
-        html = HELP_PATH.read_text(encoding="utf-8")
-        anchors = set(re.findall(r'<a name="([^"]+)"', html))
-        links = re.findall(r'href="([^"]+)"', html)
-        self.assertTrue(links)
-        for link in links:
-            self.assertIn(link.removeprefix("#"), anchors)
-        for menu in self.window.menuBar().actions():
-            for action in menu.menu().actions():
-                if not action.shortcut().isEmpty():
-                    self.assertIn(
-                        f"<td>{action.shortcut().toString()}</td>", html
-                    )
+        anchor_lists = []
+        for name in ("guida.html", "guide.html"):
+            html = (HELP_DIR / name).read_text(encoding="utf-8")
+            anchors = re.findall(r'<a name="([^"]+)"', html)
+            anchor_lists.append(anchors)
+            links = re.findall(r'href="([^"]+)"', html)
+            self.assertTrue(links)
+            for link in links:
+                self.assertIn(link.removeprefix("#"), anchors)
+            for menu in self.window.menuBar().actions():
+                for action in menu.menu().actions():
+                    if not action.shortcut().isEmpty():
+                        self.assertIn(
+                            f"<td>{action.shortcut().toString()}</td>", html
+                        )
+        self.assertEqual(*anchor_lists)
 
     def test_help_navigation_and_search(self):
         dialog = HelpDialog()

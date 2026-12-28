@@ -3,6 +3,8 @@ from PySide6.QtWidgets import (
     QWidget
 )
 
+from models.i18n import tr
+
 DEFAULT_CONFIGURATION = {
     "host": "",
     "port": 22,
@@ -39,21 +41,21 @@ class ConnectionForm(QWidget):
         self.parallel = QSpinBox()
         self.parallel.setRange(1, 16)
 
-        form.addRow("Server:", self.host)
-        form.addRow("Porta SSH:", self.port)
-        form.addRow("Utente:", self.username)
+        form.addRow(tr("form.host"), self.host)
+        form.addRow(tr("form.port"), self.port)
+        form.addRow(tr("form.username"), self.username)
         form.addRow(
-            "Chiave privata:", self._browse_row(self.key_file, self._choose_file)
+            tr("form.key_file"), self._browse_row(self.key_file, self._choose_file)
         )
-        form.addRow("Passphrase chiave (opzionale):", self.key_passphrase)
-        form.addRow("Cartella remota:", self.remote_root)
+        form.addRow(tr("form.key_passphrase"), self.key_passphrase)
+        form.addRow(tr("form.remote_root"), self.remote_root)
         form.addRow(
-            "Cartella locale:", self._browse_row(self.local_root, self._choose_dir)
+            tr("form.local_root"), self._browse_row(self.local_root, self._choose_dir)
         )
         form.addRow(
-            "Database SQLite:", self._browse_row(self.database, self._choose_save)
+            tr("form.database"), self._browse_row(self.database, self._choose_save)
         )
-        form.addRow("Operazioni parallele:", self.parallel)
+        form.addRow(tr("form.parallel"), self.parallel)
         self.set_configuration(DEFAULT_CONFIGURATION)
 
     def configuration(self):
@@ -82,7 +84,7 @@ class ConnectionForm(QWidget):
         layout = QHBoxLayout(row)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(line_edit)
-        button = QPushButton("Sfoglia…")
+        button = QPushButton(tr("form.browse"))
         # In una finestra di dialogo Invio attiverebbe questo pulsante.
         button.setAutoDefault(False)
         button.clicked.connect(lambda: choose(line_edit))
@@ -90,18 +92,18 @@ class ConnectionForm(QWidget):
         return row
 
     def _choose_file(self, target):
-        path, _ = QFileDialog.getOpenFileName(self, "Seleziona chiave privata")
+        path, _ = QFileDialog.getOpenFileName(self, tr("form.choose_key"))
         if path:
             target.setText(path)
 
     def _choose_dir(self, target):
-        path = QFileDialog.getExistingDirectory(self, "Seleziona cartella")
+        path = QFileDialog.getExistingDirectory(self, tr("form.choose_folder"))
         if path:
             target.setText(path)
 
     def _choose_save(self, target):
         path, _ = QFileDialog.getSaveFileName(
-            self, "Database SQLite", target.text(), "SQLite (*.sqlite3 *.db)"
+            self, tr("form.choose_database"), target.text(), "SQLite (*.sqlite3 *.db)"
         )
         if path:
             target.setText(path)

@@ -1,5 +1,7 @@
 from PySide6.QtWidgets import QInputDialog, QLineEdit, QMessageBox
 
+from models.i18n import tr
+
 
 class PromptsMixin:
     """Modal messages and questions shared by the application windows."""
@@ -31,30 +33,30 @@ class PromptsMixin:
     def ask_unlock_failed(self, message):
         """Return "retry", "reset" or "cancel"."""
         return self._ask(
-            "Sblocco non riuscito",
+            tr("unlock.failed_title"),
             message,
             (
-                ("retry", "Riprova", QMessageBox.ButtonRole.AcceptRole),
+                ("retry", tr("unlock.retry"), QMessageBox.ButtonRole.AcceptRole),
                 (
-                    "reset", "Elimina tutte le configurazioni…",
+                    "reset", tr("unlock.reset"),
                     QMessageBox.ButtonRole.DestructiveRole,
                 ),
-                ("cancel", "Annulla", QMessageBox.ButtonRole.RejectRole),
+                ("cancel", tr("common.cancel"), QMessageBox.ButtonRole.RejectRole),
             ),
         )
 
     def ask_unsaved_changes(self):
         """Return "save", "discard" or "cancel"."""
         return self._ask(
-            "Modifiche non salvate",
-            "La configurazione contiene modifiche non salvate.",
+            tr("unsaved.title"),
+            tr("unsaved.text"),
             (
-                ("save", "Salva", QMessageBox.ButtonRole.AcceptRole),
+                ("save", tr("common.save"), QMessageBox.ButtonRole.AcceptRole),
                 (
-                    "discard", "Non salvare",
+                    "discard", tr("unsaved.discard"),
                     QMessageBox.ButtonRole.DestructiveRole,
                 ),
-                ("cancel", "Annulla", QMessageBox.ButtonRole.RejectRole),
+                ("cancel", tr("common.cancel"), QMessageBox.ButtonRole.RejectRole),
             ),
         )
 

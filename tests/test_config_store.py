@@ -9,11 +9,14 @@ from unittest.mock import patch
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.scrypt import Scrypt
 
+from models import i18n
 from models.config_store import (
     ConfigAuthenticationError,
     ConfigStore,
     ConfigStoreError,
 )
+
+i18n.set_language("it")
 
 
 def legacy_file(config, password):

@@ -24,6 +24,7 @@ né sul server.</p>
 <li><a href="#problemi">Problemi frequenti</a></li>
 <li><a href="#sicurezza">Sicurezza e privacy</a></li>
 <li><a href="#limiti">Che cosa non viene verificato</a></li>
+<li><a href="#lingue">Cambiare o tradurre la lingua</a></li>
 </ol>
 
 <h2><a name="avvio-rapido"></a>1. Avvio rapido</h2>
@@ -81,6 +82,7 @@ confrontato anch'esso.</p>
 <tr><td>Confronta database / Esporta Excel</td><td>Operazioni</td><td>Ctrl+E</td></tr>
 <tr><td>Annulla operazione</td><td>Operazioni</td><td>-</td></tr>
 <tr><td>Mostra o nascondi la toolbar</td><td>Visualizza</td><td>-</td></tr>
+<tr><td>Scegli o carica una lingua</td><td>Lingua</td><td>-</td></tr>
 <tr><td>Guida</td><td>Aiuto</td><td>F1</td></tr>
 <tr><td>Informazioni</td><td>Aiuto</td><td>-</td></tr>
 </table>
@@ -196,5 +198,27 @@ dei file: controllali prima di condividerli.</li>
 </ul>
 <p>Un backup identico al server è una copia fedele dei file, ma per avere un
 ripristino completo serve anche una copia del database di WordPress.</p>
+
+<h2><a name="lingue"></a>12. Cambiare o tradurre la lingua</h2>
+<p>Con <b>Automatica</b> l'applicazione è in italiano se il sistema è in italiano, in
+inglese negli altri casi. Dal menù <b>Lingua</b> puoi sceglierne un'altra: sarà
+attiva al prossimo avvio dell'applicazione.</p>
+<p>Per tradurre l'applicazione o cambiarne le scritte:</p>
+<ol>
+<li>Scegli <b>Esporta modello da tradurre</b> e salva il file con il codice della
+lingua come nome, per esempio <code>de.lang</code>. Per personalizzare i testi
+italiani usa un nome come <code>it-custom.lang</code>.</li>
+<li>Aprilo con un editor di testo e modifica solo il testo a destra del segno
+<code>=</code>. Lascia invariati i segnaposto tra parentesi graffe, come
+<code>{name}</code>, e salva in formato UTF-8.</li>
+<li>Scegli <b>Carica file di lingua</b>. L'applicazione controlla il file, segnala gli
+eventuali errori e lo aggiunge al menù.</li>
+</ol>
+<p>I testi mancanti o errati vengono sostituiti da quelli predefiniti. Per cambiare
+una lingua in seguito, modifica il tuo file e caricalo di nuovo. Per rimuoverla,
+elimina il file dalla cartella che si apre con <b>Apri cartella delle
+lingue</b>.</p>
+<p>La guida è disponibile in italiano e in inglese: con le altre lingue si apre quella
+inglese.</p>
 </body>
 </html>

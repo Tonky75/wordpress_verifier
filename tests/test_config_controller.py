@@ -8,11 +8,14 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtWidgets import QApplication
 
+from models import i18n
 from controllers.config_manager_controller import ConfigManagerController
 from controllers.main_controller import MainController
 from models.config_store import ConfigStore
 from views.config_manager import ConfigManagerDialog
 from views.main_window import MainWindow
+
+i18n.set_language("it")
 
 PASSWORD = "correct horse battery staple"
 

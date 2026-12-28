@@ -8,7 +8,10 @@ from unittest.mock import patch
 
 from openpyxl import load_workbook
 
+from models import i18n
 from workers.scan_worker import ScanWorker
+
+i18n.set_language("it")
 
 
 class FakeSFTPStream:

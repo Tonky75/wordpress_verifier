@@ -5,6 +5,7 @@ from PySide6.QtWidgets import (
 )
 
 from models.config_store import MAX_PROFILE_NAME_LENGTH
+from models.i18n import tr
 from views.connection_form import ConnectionForm
 from views.prompts import PromptsMixin
 
@@ -14,24 +15,22 @@ class ConfigManagerDialog(PromptsMixin, QDialog):
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("Gestione configurazioni")
+        self.setWindowTitle(tr("manager.title"))
         self.resize(900, 480)
 
         self.profiles = QListWidget()
-        self.new_button = self._button("Nuova")
-        self.capture_button = self._button("Dai campi attuali")
-        self.capture_button.setToolTip(
-            "Crea una configurazione con i valori della finestra principale"
-        )
-        self.duplicate_button = self._button("Duplica")
-        self.delete_button = self._button("Elimina")
+        self.new_button = self._button(tr("manager.new"))
+        self.capture_button = self._button(tr("manager.capture"))
+        self.capture_button.setToolTip(tr("manager.capture_tip"))
+        self.duplicate_button = self._button(tr("manager.duplicate"))
+        self.delete_button = self._button(tr("manager.delete"))
         list_buttons = QGridLayout()
         list_buttons.addWidget(self.new_button, 0, 0)
         list_buttons.addWidget(self.capture_button, 0, 1)
         list_buttons.addWidget(self.duplicate_button, 1, 0)
         list_buttons.addWidget(self.delete_button, 1, 1)
         left = QVBoxLayout()
-        left.addWidget(QLabel("Configurazioni salvate:"))
+        left.addWidget(QLabel(tr("manager.list")))
         left.addWidget(self.profiles)
         left.addLayout(list_buttons)
 
@@ -39,7 +38,7 @@ class ConfigManagerDialog(PromptsMixin, QDialog):
         self.name.setMaxLength(MAX_PROFILE_NAME_LENGTH)
         self.connection = ConnectionForm()
         name_row = QFormLayout()
-        name_row.addRow("Nome:", self.name)
+        name_row.addRow(tr("manager.name"), self.name)
         self.status = QLabel()
         right = QVBoxLayout()
         right.addLayout(name_row)
@@ -47,10 +46,10 @@ class ConfigManagerDialog(PromptsMixin, QDialog):
         right.addWidget(self.status)
         right.addStretch()
 
-        self.password_button = self._button("Cambia password principale…")
-        self.save_button = self._button("Salva")
-        self.use_button = self._button("Usa")
-        self.close_button = self._button("Chiudi")
+        self.password_button = self._button(tr("manager.change_password"))
+        self.save_button = self._button(tr("manager.save"))
+        self.use_button = self._button(tr("manager.use"))
+        self.close_button = self._button(tr("manager.close"))
         actions = QHBoxLayout()
         actions.addWidget(self.password_button)
         actions.addStretch()

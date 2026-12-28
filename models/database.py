@@ -2,6 +2,8 @@ import sqlite3
 from datetime import datetime
 from pathlib import Path
 
+from models.i18n import tr
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS remote_files (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -61,12 +63,11 @@ STATUS_FAILED = "failed"
 
 # Una scansione ancora "running" quando viene letta è stata interrotta
 # bruscamente, ad esempio da un arresto dell'applicazione.
-STATUS_LABELS = {
-    STATUS_RUNNING: "Interrotta",
-    STATUS_COMPLETED: "Completa",
-    STATUS_CANCELLED: "Annullata",
-    STATUS_FAILED: "Non riuscita",
-    None: "Sconosciuto",
+STATUS_LABEL_KEYS = {
+    STATUS_RUNNING: "scan_status.running",
+    STATUS_COMPLETED: "scan_status.completed",
+    STATUS_CANCELLED: "scan_status.cancelled",
+    STATUS_FAILED: "scan_status.failed",
 }
 SCAN_TABLES = ("remote_files", "local_files", "scan_errors", "scans")
 
@@ -141,7 +142,7 @@ class Database:
 
     def insert_many(self, table, rows):
         if table not in ("remote_files", "local_files"):
-            raise ValueError("Tabella non valida")
+            raise ValueError(tr("error.invalid_table"))
         sql = f"""INSERT INTO {table}
         (scan_id, timestamp, file_path, file_name, full_path, size,
          creation_date, modified_date, sha256, crc32)
@@ -182,7 +183,7 @@ class Database:
         if automatic:
             scan_id = self.latest_scan_id()
         if scan_id is None:
-            raise ValueError("Il database non contiene risultati di scansione.")
+            raise ValueError(tr("error.no_results"))
 
         with self.connect() as con:
             remote_rows = con.execute(
@@ -221,20 +222,11 @@ class Database:
         incomplete = status not in (None, STATUS_COMPLETED)
         warnings = []
         if incomplete:
-            warnings.append(
-                "Scansione incompleta: i file trovati su un solo lato sono "
-                "indicati come non verificati."
-            )
+            warnings.append(tr("warning.incomplete"))
         elif status is None:
-            warnings.append(
-                "Stato della scansione sconosciuto (database di una versione "
-                "precedente): i risultati potrebbero essere incompleti."
-            )
+            warnings.append(tr("warning.unknown_status"))
         elif newer_incomplete:
-            warnings.append(
-                "La scansione più recente non è stata completata: questi "
-                "risultati sono dell'ultima scansione completa."
-            )
+            warnings.append(tr("warning.newer_incomplete"))
 
         def as_map(rows, is_local):
             records = {}
@@ -285,21 +277,25 @@ class Database:
             read_errors = [
                 f"{label}: {errors[side][path]}"
                 for side, label in (
-                    ("remote", "Lettura remota non riuscita"),
-                    ("local", "Lettura locale non riuscita"),
+                    ("remote", tr("difference.remote_read_failed")),
+                    ("local", tr("difference.local_read_failed")),
                 )
                 if path in errors[side]
             ]
             if remote_record is None or local_record is None:
                 if remote_record is None:
-                    kind, group = "Solo locale", only_local
-                    absence = "Assente sul server"
+                    kind, group = tr("difference.only_local"), only_local
+                    absence = tr("difference.missing_remote")
                 else:
-                    kind, group = "Solo remoto", only_remote
-                    absence = "Assente in locale"
+                    kind, group = tr("difference.only_remote"), only_remote
+                    absence = tr("difference.missing_local")
                 if incomplete:
-                    kind, group = "Non verificato", unverified
-                    absence += " non confermato (scansione incompleta)"
+                    kind, group = tr("difference.unverified"), unverified
+                    absence = tr(
+                        "difference.missing_remote_unconfirmed"
+                        if remote_record is None
+                        else "difference.missing_local_unconfirmed"
+                    )
                 group.append(path)
                 differences.append({
                     "path": path,
@@ -312,7 +308,7 @@ class Database:
                 unverified.append(path)
                 differences.append({
                     "path": path,
-                    "kind": "Non verificato",
+                    "kind": tr("difference.unverified"),
                     "fields": read_errors,
                     "remote": remote_record,
                     "local": local_record,
@@ -320,7 +316,7 @@ class Database:
             else:
                 changed_fields = []
                 for field, label in (
-                    ("size", "Dimensione"),
+                    ("size", tr("difference.size")),
                     ("sha256", "SHA-256"),
                     ("crc32", "CRC32"),
                 ):
@@ -331,7 +327,7 @@ class Database:
                     different.append(path)
                     differences.append({
                         "path": path,
-                        "kind": "Differenze",
+                        "kind": tr("difference.different"),
                         "fields": changed_fields,
                         "remote": remote_record,
                         "local": local_record,
@@ -347,7 +343,9 @@ class Database:
         return {
             "scan_id": scan_id,
             "started_at": started_at,
-            "status_label": STATUS_LABELS.get(status, status),
+            "status_label": tr(
+                STATUS_LABEL_KEYS.get(status, "scan_status.unknown")
+            ),
             "warnings": warnings,
             "remote_count": len(remote),
             "local_count": len(local),

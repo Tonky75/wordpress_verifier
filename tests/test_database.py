@@ -2,7 +2,10 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from models import i18n
 from models.database import Database
+
+i18n.set_language("it")
 
 
 class DatabaseTests(unittest.TestCase):

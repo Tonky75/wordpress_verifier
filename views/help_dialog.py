@@ -7,7 +7,15 @@ from PySide6.QtWidgets import (
     QVBoxLayout
 )
 
-HELP_PATH = Path(__file__).resolve().parent.parent / "help" / "guida.html"
+from models.i18n import base_language, current_language, tr
+
+HELP_DIR = Path(__file__).resolve().parent.parent / "help"
+
+
+def help_path():
+    """Return the Italian guide for Italian texts, or else the English one."""
+    italian = base_language(current_language()) == "it"
+    return HELP_DIR / ("guida.html" if italian else "guide.html")
 
 
 class HelpDialog(QDialog):
@@ -15,19 +23,19 @@ class HelpDialog(QDialog):
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("Guida")
+        self.setWindowTitle(tr("guide.title"))
         self.resize(780, 640)
 
         self.browser = QTextBrowser()
-        self.browser.setSource(QUrl.fromLocalFile(str(HELP_PATH)))
+        self.browser.setSource(QUrl.fromLocalFile(str(help_path())))
 
-        self.index_button = QPushButton("Indice")
-        self.back_button = QPushButton("Indietro")
+        self.index_button = QPushButton(tr("guide.index"))
+        self.back_button = QPushButton(tr("guide.back"))
         self.back_button.setEnabled(False)
         self.search = QLineEdit()
-        self.search.setPlaceholderText("Cerca nella guida (Ctrl+F)")
+        self.search.setPlaceholderText(tr("guide.search"))
         self.search.setClearButtonEnabled(True)
-        self.find_button = QPushButton("Trova successivo")
+        self.find_button = QPushButton(tr("guide.find_next"))
         self.result = QLabel()
         for button in (self.index_button, self.back_button, self.find_button):
             button.setAutoDefault(False)
@@ -70,4 +78,4 @@ class HelpDialog(QDialog):
             found = self.browser.find(text)
             if not found:
                 self.browser.setTextCursor(previous)
-        self.result.setText("" if found else f"Nessun risultato per «{text}».")
+        self.result.setText("" if found else tr("guide.not_found", text=text))

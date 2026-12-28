@@ -9,10 +9,13 @@ from unittest.mock import patch
 import paramiko
 from openpyxl import load_workbook
 
+from models import i18n
 from models.database import Database
 from models.report import generate_comparison_report
 from tests.test_scan_integration import FakeSFTPStream
 from workers.scan_worker import ScanWorker
+
+i18n.set_language("it")
 
 FILES = {"a.txt": b"aaa", "b.txt": b"bbb", "c.txt": b"ccc"}
 

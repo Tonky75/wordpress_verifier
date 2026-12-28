@@ -6,6 +6,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from models import i18n
 from models.hasher import (
     CHUNK_SIZE,
     SFTP_MAX_CONCURRENT_REQUESTS,
@@ -20,6 +21,8 @@ from workers.scan_worker import (
     local_inventory,
     remote_inventory,
 )
+
+i18n.set_language("it")
 
 
 class RecordingDatabase:

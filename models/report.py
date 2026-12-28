@@ -7,25 +7,28 @@ from openpyxl import Workbook
 from openpyxl.cell import WriteOnlyCell
 from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
 from openpyxl.styles import Font, PatternFill
+from openpyxl.workbook.child import INVALID_TITLE_REGEX
 from openpyxl.utils import get_column_letter
 
+from models.i18n import tr
 
-DIFFERENCE_HEADERS = (
-    "Percorso relativo",
-    "Tipo",
-    "Differenze",
-    "Percorso remoto",
-    "Percorso locale",
-    "Dimensione remota (byte)",
-    "Dimensione locale (byte)",
-    "Data creazione remota",
-    "Data creazione locale",
-    "Data modifica remota",
-    "Data modifica locale",
-    "SHA-256 remoto",
-    "SHA-256 locale",
-    "CRC32 remoto",
-    "CRC32 locale",
+
+DIFFERENCE_COLUMNS = (
+    "relative_path",
+    "type",
+    "differences",
+    "remote_path",
+    "local_path",
+    "remote_size",
+    "local_size",
+    "remote_created",
+    "local_created",
+    "remote_modified",
+    "local_modified",
+    "remote_sha256",
+    "local_sha256",
+    "remote_crc32",
+    "local_crc32",
 )
 
 
@@ -48,12 +51,18 @@ def _safe_excel_value(value):
     return value
 
 
+def _sheet_title(key):
+    """Return a translated title within the limits set by Excel."""
+    title = INVALID_TITLE_REGEX.sub(" ", _safe_excel_value(tr(key)))
+    return title.strip("' ")[:31] or key.rsplit("_", 1)[-1]
+
+
 def _append_header(worksheet, values):
     fill = PatternFill(fill_type="solid", fgColor="1F4E78")
     font = Font(bold=True, color="FFFFFF")
     cells = []
     for value in values:
-        cell = WriteOnlyCell(worksheet, value=value)
+        cell = WriteOnlyCell(worksheet, value=_safe_excel_value(value))
         cell.fill = fill
         cell.font = font
         cells.append(cell)
@@ -77,7 +86,7 @@ def write_excel_report(
 ):
     output_path = Path(output_path).expanduser()
     if output_path.suffix.lower() != ".xlsx":
-        raise ValueError("Il rapporto deve avere estensione .xlsx.")
+        raise ValueError(tr("report.wrong_extension"))
     output_path.parent.mkdir(parents=True, exist_ok=True)
     temp_path = output_path.with_name(
         f".{output_path.stem}.{uuid.uuid4().hex}.tmp.xlsx"
@@ -86,32 +95,40 @@ def write_excel_report(
     workbook = Workbook(write_only=True)
     ready_to_save = False
     try:
-        summary = workbook.create_sheet("Riepilogo")
-        _append_header(summary, ("Voce", "Valore"))
+        summary = workbook.create_sheet(_sheet_title("report.sheet_summary"))
+        _append_header(summary, (tr("report.item"), tr("report.value")))
         for label, value in (
-            ("Scansione", comparison["scan_id"]),
+            (tr("report.scan"), comparison["scan_id"]),
             (
-                "Generato il",
+                tr("report.generated"),
                 datetime.now().astimezone().isoformat(timespec="seconds"),
             ),
-            ("File remoti", comparison["remote_count"]),
-            ("File locali", comparison["local_count"]),
-            ("File identici (dimensione, SHA-256, CRC32)", comparison["identical"]),
-            ("Solo remoti", len(comparison["only_remote"])),
-            ("Solo locali", len(comparison["only_local"])),
-            ("File differenti (dimensione, SHA-256, CRC32)", len(comparison["different"])),
-            ("Non verificati", len(comparison.get("unverified", ()))),
-            ("Righe nel foglio Differenze", len(comparison["differences"])),
-            ("Stato scansione", comparison.get("status_label") or "Sconosciuto"),
-            ("Inizio scansione", comparison.get("started_at") or "Non disponibile"),
-            *(("Avviso", text) for text in comparison.get("warnings", ())),
+            (tr("report.remote_files"), comparison["remote_count"]),
+            (tr("report.local_files"), comparison["local_count"]),
+            (tr("report.identical"), comparison["identical"]),
+            (tr("report.only_remote"), len(comparison["only_remote"])),
+            (tr("report.only_local"), len(comparison["only_local"])),
+            (tr("report.different"), len(comparison["different"])),
+            (tr("report.unverified"), len(comparison.get("unverified", ()))),
+            (tr("report.rows"), len(comparison["differences"])),
+            (
+                tr("report.status"),
+                comparison.get("status_label") or tr("scan_status.unknown"),
+            ),
+            (
+                tr("report.started"),
+                comparison.get("started_at") or tr("report.not_available"),
+            ),
+            *((tr("report.warning"), text) for text in comparison.get("warnings", ())),
         ):
             summary.append((_safe_excel_value(label), _safe_excel_value(value)))
         summary.column_dimensions["A"].width = 34
         summary.column_dimensions["B"].width = 48
 
-        details = workbook.create_sheet("Differenze")
-        _append_header(details, DIFFERENCE_HEADERS)
+        details = workbook.create_sheet(_sheet_title("report.sheet_differences"))
+        _append_header(
+            details, [tr(f"report.{column}") for column in DIFFERENCE_COLUMNS]
+        )
         widths = (48, 20, 42, 48, 48, 22, 22, 26, 26, 26, 26, 68, 68, 18, 18)
         for index, width in enumerate(widths, start=1):
             details.column_dimensions[get_column_letter(index)].width = width
@@ -151,7 +168,7 @@ def write_excel_report(
                 progress_callback(index, total)
 
         details.auto_filter.ref = (
-            f"A1:{get_column_letter(len(DIFFERENCE_HEADERS))}{total + 1}"
+            f"A1:{get_column_letter(len(DIFFERENCE_COLUMNS))}{total + 1}"
         )
         if check_cancelled is not None:
             check_cancelled()

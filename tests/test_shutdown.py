@@ -10,9 +10,12 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6.QtCore import QThread
 from PySide6.QtWidgets import QApplication
 
+from models import i18n
 from controllers.main_controller import MainController
 from models.config_store import ConfigStore
 from views.main_window import MainWindow
+
+i18n.set_language("it")
 
 
 class CancellableWorker(QThread):

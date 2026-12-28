@@ -17,6 +17,7 @@ from models.hasher import (
     digest_stream,
     iso_from_epoch,
 )
+from models.i18n import tr
 from models.report import default_report_path, generate_comparison_report
 
 SFTP_CHANNEL_TIMEOUT = 120
@@ -64,13 +65,20 @@ def remote_inventory(sftp, root, check_cancelled, report_directory):
                 break
             except TimeoutError as exc:
                 raise TimeoutError(
-                    f"Timeout durante l'elenco della directory SFTP {folder!r} "
-                    f"dopo {SFTP_CHANNEL_TIMEOUT} secondi."
+                    tr(
+                        "error.list_timeout",
+                        folder=repr(folder),
+                        seconds=SFTP_CHANNEL_TIMEOUT,
+                    )
                 ) from exc
             except Exception as exc:
                 raise RuntimeError(
-                    f"Errore durante l'elenco della directory SFTP {folder!r}: "
-                    f"{type(exc).__name__}: {exc}"
+                    tr(
+                        "error.list_failed",
+                        folder=repr(folder),
+                        type=type(exc).__name__,
+                        error=exc,
+                    )
                 ) from exc
             path = posixpath.join(folder, attr.filename)
             if attr.filename in (".", ".."):
@@ -110,6 +118,8 @@ def is_connection_error(exc, client, sftp):
 
 class ScanWorker(QThread):
     progress = Signal(int, str)
+    # Aggiornamenti per file o directory, da non scrivere nel registro.
+    file_progress = Signal(int, str)
     completed = Signal(object)
     failed = Signal(str)
     cancelled = Signal()
@@ -124,7 +134,7 @@ class ScanWorker(QThread):
         self._indeterminate = False
         self._discovered = 0
         self._lock = threading.Lock()
-        self._phase = "Avvio worker"
+        self._phase = tr("phase.start_worker")
         self._cancel_event = threading.Event()
         self._client_lock = threading.Lock()
         self._active_clients = []
@@ -143,7 +153,7 @@ class ScanWorker(QThread):
 
     def check_cancelled(self):
         if self._cancel_event.is_set():
-            raise ScanCancelled("Scansione annullata dall'utente.")
+            raise ScanCancelled(tr("error.scan_cancelled"))
 
     def connect_ssh(self, report_phase=False, progress_value=40):
         self.check_cancelled()
@@ -155,8 +165,11 @@ class ScanWorker(QThread):
             self.check_cancelled()
             if report_phase:
                 self.set_phase(
-                    f"Connessione SSH a {cfg['host']}:{cfg['port']} "
-                    "(DNS, rete, autenticazione)...", progress_value
+                    tr(
+                        "phase.ssh_connecting",
+                        host=cfg["host"],
+                        port=cfg["port"],
+                    ), progress_value
                 )
             client.load_system_host_keys()
             client.set_missing_host_key_policy(paramiko.RejectPolicy())
@@ -170,13 +183,13 @@ class ScanWorker(QThread):
             self.check_cancelled()
             if report_phase:
                 self.set_phase(
-                    "SSH connesso. Apertura del canale SFTP...", progress_value
+                    tr("phase.ssh_connected"), progress_value
                 )
             return client
         except Exception as exc:
             self.release_client(client)
             if self._cancel_event.is_set():
-                raise ScanCancelled("Scansione annullata dall'utente.") from exc
+                raise ScanCancelled(tr("error.scan_cancelled")) from exc
             raise
 
     def release_client(self, client):
@@ -204,16 +217,25 @@ class ScanWorker(QThread):
             if self._indeterminate:
                 pct = -1
                 message = (
-                    f"{label}: {self._done} completati, "
-                    f"{self._discovered} individuati..."
+                    tr(
+                        "progress.hash_discovering",
+                        label=label,
+                        done=self._done,
+                        found=self._discovered,
+                    )
                 )
             else:
                 pct = min(
                     self._progress_base + self._progress_span,
                     self._progress_base + int(self._done * self._progress_span / self._total),
                 )
-                message = f"{label}: {self._done}/{self._total} file elaborati..."
-            self.progress.emit(pct, message)
+                message = tr(
+                    "progress.hash",
+                    label=label,
+                    done=self._done,
+                    total=self._total,
+                )
+            self.file_progress.emit(pct, message)
 
     def process_hashes(
         self, items, hash_function, table, label, progress_base, progress_span,
@@ -262,8 +284,11 @@ class ScanWorker(QThread):
                         self._done * progress_span / self._total
                     ),
                 )
-            side = "locale" if table == "local_files" else "remoto"
-            self.progress.emit(pct, f"Batch {side} salvato: {count} hash completi.")
+            key = (
+                "phase.batch_local" if table == "local_files"
+                else "phase.batch_remote"
+            )
+            self.progress.emit(pct, tr(key, count=count))
 
         with ThreadPoolExecutor(max_workers=self.config["parallel"]) as pool:
             try:
@@ -289,9 +314,11 @@ class ScanWorker(QThread):
                                 pipeline_error = exc
                                 exhausted = True
                                 self.set_phase(
-                                    f"Errore durante l'inventario remoto: "
-                                    f"{type(exc).__name__}: {exc}. "
-                                    "Attendo gli hash già avviati...",
+                                    tr(
+                                        "phase.inventory_failed",
+                                        type=type(exc).__name__,
+                                        error=exc,
+                                    ),
                                     -1 if self._indeterminate else progress_base,
                                 )
                                 for future in pending:
@@ -318,8 +345,12 @@ class ScanWorker(QThread):
                                         self._done * progress_span / self._total
                                     ),
                                 ),
-                                f"Inventario {'interrotto' if pipeline_error else 'completato'}: "
-                                f"{discovered} file individuati.",
+                                tr(
+                                    "phase.inventory_interrupted"
+                                    if pipeline_error
+                                    else "phase.inventory_completed",
+                                    count=discovered,
+                                ),
                             )
 
                     if not pending:
@@ -334,7 +365,7 @@ class ScanWorker(QThread):
                             row = future.result()
                         except ScanCancelled:
                             if not self._cancel_event.is_set():
-                                errors.append("Calcolo hash interrotto.")
+                                errors.append(tr("error.hash_interrupted"))
                         except RemoteConnectionLost as exc:
                             if pipeline_error is None:
                                 pipeline_error = exc
@@ -382,8 +413,13 @@ class ScanWorker(QThread):
             details = traceback.format_exc()
             self._record_interruption(STATUS_FAILED)
             self.failed.emit(
-                f"Fase: {self._phase}\n"
-                f"{type(exc).__name__}: {exc}\n\n{details}"
+                tr(
+                    "error.details",
+                    phase=self._phase,
+                    type=type(exc).__name__,
+                    error=exc,
+                    details=details,
+                )
             )
         finally:
             self.close_active_clients()
@@ -400,17 +436,17 @@ class ScanWorker(QThread):
 
     def _run_scan(self):
         cfg = self.config
-        self.set_phase("Validazione cartelle e chiave...")
+        self.set_phase(tr("phase.validating"))
         local_root = os.path.abspath(os.path.expanduser(cfg["local_root"]))
         if not os.path.isdir(local_root):
-            raise RuntimeError(f"Cartella locale non trovata: {local_root}")
+            raise RuntimeError(tr("error.local_folder_missing", path=local_root))
         if not os.path.isfile(os.path.expanduser(cfg["key_file"])):
-            raise RuntimeError("File della chiave privata non trovato.")
+            raise RuntimeError(tr("error.key_missing"))
 
         scan_id = str(uuid.uuid4())
         timestamp = now_iso()
 
-        self.set_phase("Inizializzazione del database...")
+        self.set_phase(tr("phase.database"))
         db = Database(cfg["database"])
         db.initialize()
         self._database = db
@@ -418,15 +454,15 @@ class ScanWorker(QThread):
         self._scan_id = scan_id
         self.check_cancelled()
 
-        self.set_phase("Lettura inventario locale...")
+        self.set_phase(tr("phase.local_inventory"))
         local_paths = local_inventory(local_root, self.check_cancelled)
-        self.set_phase(f"Inventario locale completato: {len(local_paths)} file trovati.")
+        self.set_phase(tr("phase.local_inventory_done", count=len(local_paths)))
 
         def hash_local(path):
             self.check_cancelled()
             st = os.stat(path, follow_symlinks=False)
             if not stat.S_ISREG(st.st_mode):
-                raise OSError(f"Il file locale non è più un file regolare: {path}")
+                raise OSError(tr("error.not_regular_file", path=path))
             with open(path, "rb") as stream:
                 size, sha, crc = digest_stream(stream, self.check_cancelled)
             rel = os.path.relpath(path, local_root)
@@ -442,19 +478,19 @@ class ScanWorker(QThread):
                 scan_id, "local", os.path.relpath(path, local_root), path, message
             )
 
-        self.set_phase(f"Calcolo hash locali: {len(local_paths)} file...")
+        self.set_phase(tr("phase.local_hash", count=len(local_paths)))
         local_result = self.process_hashes(
-            local_paths, hash_local, "local_files", "Hash locale", 0, 40,
+            local_paths, hash_local, "local_files", tr("progress.local_hash"), 0, 40,
             total=len(local_paths), error_row=local_error,
         )
         self.set_phase(
-            f"Hash locali completati: {local_result[0]}/{len(local_paths)} file salvati nel database.",
+            tr("phase.local_hash_done", done=local_result[0], total=len(local_paths)),
             40,
         )
 
         self.check_cancelled()
 
-        self.set_phase("Connessione SSH e scansione remota progressiva...", -1)
+        self.set_phase(tr("phase.remote_scan"), -1)
         # La chiave host deve già essere presente in known_hosts.
         inv_client = self.connect_ssh(report_phase=True, progress_value=-1)
         inv_sftp = None
@@ -499,8 +535,11 @@ class ScanWorker(QThread):
                         paramiko.BadHostKeyException,
                     )):
                         raise RemoteConnectionLost(
-                            "Connessione SFTP non ristabilita: "
-                            f"{type(exc).__name__}: {exc}"
+                            tr(
+                                "error.connection_lost",
+                                type=type(exc).__name__,
+                                error=exc,
+                            )
                         ) from exc
                 wait_before_retry(delay)
             remote_thread_state.connection = connection
@@ -565,31 +604,31 @@ class ScanWorker(QThread):
 
         try:
             self.check_cancelled()
-            self.set_phase("Apertura canale SFTP...", -1)
+            self.set_phase(tr("phase.sftp_opening"), -1)
             try:
                 inv_sftp = inv_client.open_sftp()
             except Exception as exc:
                 if self._cancel_event.is_set():
-                    raise ScanCancelled("Scansione annullata dall'utente.") from exc
+                    raise ScanCancelled(tr("error.scan_cancelled")) from exc
                 raise
             inv_sftp.get_channel().settimeout(SFTP_CHANNEL_TIMEOUT)
             self.set_phase(
-                f"Canale SFTP aperto. Inventario e hash di "
-                f"{cfg['remote_root']}...", -1
+                tr("phase.sftp_open", path=cfg["remote_root"]), -1
             )
 
             def report_remote_directory(folder, files_found):
                 self.check_cancelled()
-                self.set_phase(
-                    f"Directory SFTP: {folder} ({files_found} file individuati)", -1
+                self._phase = tr(
+                    "progress.directory", folder=folder, found=files_found
                 )
+                self.file_progress.emit(-1, self._phase)
 
             remote_items = remote_inventory(
                 inv_sftp, cfg["remote_root"], self.check_cancelled,
                 report_remote_directory,
             )
             remote_result = self.process_hashes(
-                remote_items, hash_remote, "remote_files", "Hash remoto SFTP",
+                remote_items, hash_remote, "remote_files", tr("progress.remote_hash"),
                 40, 40, error_row=remote_error,
             )
         finally:
@@ -608,15 +647,15 @@ class ScanWorker(QThread):
 
         self.check_cancelled()
         db.complete_scan(scan_id, now_iso())
-        self.set_phase("Confronto dei risultati e generazione del rapporto Excel...", 80)
+        self.set_phase(tr("phase.report"), 80)
 
         def report_progress(phase, done, total):
             if phase == "comparison":
                 value = 80 + int(10 * done / max(total, 1))
-                label = "Confronto database"
+                label = tr("progress.comparison")
             else:
                 value = 90 + int(9 * done / max(total, 1))
-                label = "Esportazione Excel"
+                label = tr("progress.export")
             self.progress.emit(value, f"{label}: {done}/{total}")
 
         report_output = default_report_path(cfg["database"])
@@ -627,7 +666,7 @@ class ScanWorker(QThread):
             check_cancelled=self.check_cancelled,
             progress_callback=report_progress,
         )
-        self.progress.emit(100, "Scansione, confronto e rapporto completati.")
+        self.progress.emit(100, tr("phase.completed"))
         self.completed.emit({
             "scan_id": scan_id,
             "local_ok": local_result[0],

@@ -1,14 +1,16 @@
+from html import escape
 from pathlib import Path
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QAction, QIcon, QKeySequence
+from PySide6.QtGui import QAction, QActionGroup, QIcon, QKeySequence
 from PySide6.QtWidgets import (
     QMainWindow, QWidget, QVBoxLayout, QPushButton, QProgressBar, QLabel,
     QTextEdit, QFileDialog, QHBoxLayout, QMessageBox, QStyle, QToolBar
 )
 
+from models.i18n import tr
 from views.connection_form import ConnectionForm
-from views.help_dialog import HELP_PATH, HelpDialog
+from views.help_dialog import HelpDialog, help_path
 from views.prompts import PromptsMixin
 
 class MainWindow(PromptsMixin, QMainWindow):
@@ -50,13 +52,13 @@ class MainWindow(PromptsMixin, QMainWindow):
         buttons.addWidget(self.cancel_button)
         layout.addLayout(buttons)
 
-        self.status = QLabel("Pronto.")
+        self.status = QLabel(tr("status.ready"))
         layout.addWidget(self.status)
         self.progress = QProgressBar()
         self.progress.setRange(0, 100)
         layout.addWidget(self.progress)
 
-        self.summary = QLabel("Nessuna scansione eseguita.")
+        self.summary = QLabel(tr("summary.none"))
         self.summary.setWordWrap(True)
         layout.addWidget(self.summary)
 
@@ -68,35 +70,35 @@ class MainWindow(PromptsMixin, QMainWindow):
         """Create the commands shared by menus, toolbar and buttons."""
         pixmap = QStyle.StandardPixmap
         self.manage_configs_action = self._action(
-            "Gestione configurazioni…", "Configurazioni",
-            "Salva e richiama i dati di più siti", "Ctrl+G",
+            tr("command.configurations"), tr("command.configurations_short"),
+            tr("command.configurations_tip"), "Ctrl+G",
             "document-properties", pixmap.SP_FileDialogDetailedView,
         )
         self.start_action = self._action(
-            "Avvia scansione e confronto", "Avvia scansione",
-            "Confronta il backup locale con il server", "F5",
+            tr("command.start"), tr("command.start_short"),
+            tr("command.start_tip"), "F5",
             "media-playback-start", pixmap.SP_MediaPlay,
         )
         self.compare_action = self._action(
-            "Confronta database / Esporta Excel", "Esporta Excel",
-            "Crea il rapporto dai risultati già salvati", "Ctrl+E",
+            tr("command.compare"), tr("command.compare_short"),
+            tr("command.compare_tip"), "Ctrl+E",
             "document-save-as", pixmap.SP_DialogSaveButton,
         )
         self.cancel_action = self._action(
-            "Annulla operazione", "Annulla",
-            "Interrompe l'operazione in corso", None,
+            tr("command.cancel"), tr("command.cancel_short"),
+            tr("command.cancel_tip"), None,
             "process-stop", pixmap.SP_BrowserStop,
         )
         self.cancel_action.setEnabled(False)
         self.help_action = self._action(
-            "Guida", "Guida", "Apre la guida dell'applicazione", "F1",
+            tr("command.guide"), tr("command.guide"), tr("command.guide_tip"), "F1",
             "help-contents", pixmap.SP_DialogHelpButton,
         )
         self.help_action.triggered.connect(self.show_help)
-        self.about_action = QAction("Informazioni", self)
+        self.about_action = QAction(tr("command.about"), self)
         self.about_action.setMenuRole(QAction.MenuRole.AboutRole)
         self.about_action.triggered.connect(self.show_about)
-        self.quit_action = QAction("Esci", self)
+        self.quit_action = QAction(tr("command.quit"), self)
         self.quit_action.setMenuRole(QAction.MenuRole.QuitRole)
         self.quit_action.setShortcut("Ctrl+Q")
         self.quit_action.triggered.connect(self.close)
@@ -124,7 +126,7 @@ class MainWindow(PromptsMixin, QMainWindow):
         return button
 
     def _create_toolbar(self):
-        self.toolbar = QToolBar("Mostra toolbar", self)
+        self.toolbar = QToolBar(tr("command.toolbar"), self)
         self.toolbar.setObjectName("main_toolbar")
         self.toolbar.setMovable(False)
         self.toolbar.setToolButtonStyle(
@@ -140,26 +142,66 @@ class MainWindow(PromptsMixin, QMainWindow):
         self.addToolBar(self.toolbar)
 
     def _create_menus(self):
-        file_menu = self.menuBar().addMenu("&File")
+        file_menu = self.menuBar().addMenu(tr("menu.file"))
         file_menu.addAction(self.manage_configs_action)
         file_menu.addSeparator()
         file_menu.addAction(self.quit_action)
-        operations_menu = self.menuBar().addMenu("&Operazioni")
+        operations_menu = self.menuBar().addMenu(tr("menu.operations"))
         operations_menu.addAction(self.start_action)
         operations_menu.addAction(self.compare_action)
         operations_menu.addSeparator()
         operations_menu.addAction(self.cancel_action)
-        view_menu = self.menuBar().addMenu("&Visualizza")
+        view_menu = self.menuBar().addMenu(tr("menu.view"))
         view_menu.addAction(self.toolbar.toggleViewAction())
-        help_menu = self.menuBar().addMenu("&Aiuto")
+        self.language_menu = self.menuBar().addMenu(tr("menu.language"))
+        help_menu = self.menuBar().addMenu(tr("menu.help"))
         help_menu.addAction(self.help_action)
         help_menu.addSeparator()
         help_menu.addAction(self.about_action)
 
+    def set_languages(self, choices, selected):
+        """Fill the menu; return the action group and the file commands.
+
+        ``choices`` holds (code, name) pairs.
+        """
+        self.language_menu.clear()
+        group = QActionGroup(self.language_menu)
+        for code, name in choices:
+            action = group.addAction(name.replace("&", "&&"))
+            action.setCheckable(True)
+            action.setData(code)
+            action.setChecked(code == selected)
+        self.language_menu.addActions(group.actions())
+        self.language_menu.addSeparator()
+        commands = [
+            self.language_menu.addAction(tr(key))
+            for key in (
+                "language.load", "language.export", "language.open_folder"
+            )
+        ]
+        return group, commands
+
+    def choose_language_file(self):
+        path, _ = QFileDialog.getOpenFileName(
+            self, tr("language.load"), "", self._language_filter()
+        )
+        return path
+
+    def choose_template_path(self, default_name):
+        path, _ = QFileDialog.getSaveFileName(
+            self, tr("language.export"), default_name, self._language_filter()
+        )
+        return path
+
+    @staticmethod
+    def _language_filter():
+        return f"{tr('language.file_filter')} (*.lang)"
+
     def show_help(self):
-        if not HELP_PATH.is_file():
+        path = help_path()
+        if not path.is_file():
             self.show_warning(
-                "Guida non disponibile", f"File della guida non trovato: {HELP_PATH}"
+                tr("guide.unavailable"), tr("guide.file_missing", path=path)
             )
             return
         if self._help_dialog is None:
@@ -171,13 +213,10 @@ class MainWindow(PromptsMixin, QMainWindow):
     def show_about(self):
         QMessageBox.about(
             self,
-            "Informazioni",
+            tr("command.about"),
             "<h3>WordPress Backup Verifier</h3>"
-            "<p>Confronta i file di un backup WordPress locale con quelli "
-            "presenti sul server, senza modificarli.</p>"
-            "<p>Software libero distribuito secondo la GNU General Public "
-            "License, versione 3 o successiva, senza alcuna garanzia. "
-            "Il testo è nel file LICENSE.</p>",
+            f"<p>{escape(tr('about.description'))}</p>"
+            f"<p>{escape(tr('about.license'))}</p>",
         )
 
     def allow_close(self):
@@ -196,6 +235,6 @@ class MainWindow(PromptsMixin, QMainWindow):
 
     def choose_report_path(self, default_path):
         path, _ = QFileDialog.getSaveFileName(
-            self, "Esporta rapporto Excel", str(default_path), "Excel (*.xlsx)"
+            self, tr("window.export_report"), str(default_path), "Excel (*.xlsx)"
         )
         return path

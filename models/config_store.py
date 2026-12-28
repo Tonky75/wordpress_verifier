@@ -13,6 +13,7 @@ from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.scrypt import Scrypt
 
+from models.i18n import tr
 
 # La versione 1 conteneva una sola configurazione, la 2 un elenco con nomi.
 LEGACY_CONFIG_VERSION = 1
@@ -33,7 +34,6 @@ ASSOCIATED_DATA = {
     LEGACY_CONFIG_VERSION: b"wordpress-backup-verifier-config-v1",
     CONFIG_VERSION: b"wordpress-backup-verifier-config-v2",
 }
-MIGRATED_PROFILE_NAME = "Configurazione importata"
 
 REQUIRED_FIELDS = {
     "host",
@@ -65,7 +65,8 @@ class ConfigAuthenticationError(ConfigStoreError):
     pass
 
 
-def default_config_path():
+def config_directory():
+    """Return the user's directory for the application's own files."""
     if os.name == "nt":
         appdata = os.environ.get("APPDATA")
         base = (
@@ -82,27 +83,31 @@ def default_config_path():
             if xdg_config and Path(xdg_config).is_absolute()
             else Path.home() / ".config"
         )
-    return base / "wordpress-backup-verifier" / "config.enc.json"
+    return base / "wordpress-backup-verifier"
+
+
+def default_config_path():
+    return config_directory() / "config.enc.json"
 
 
 def _validate_config(config):
     if not isinstance(config, dict):
-        raise ConfigStoreError("La configurazione deve essere un oggetto JSON.")
+        raise ConfigStoreError(tr("config.not_object"))
     keys = set(config)
     if not REQUIRED_FIELDS.issubset(keys) or keys - REQUIRED_FIELDS - OPTIONAL_FIELDS:
-        raise ConfigStoreError("La configurazione contiene campi non validi.")
+        raise ConfigStoreError(tr("config.invalid_fields"))
     for field in TEXT_FIELDS & keys:
         if not isinstance(config[field], str):
-            raise ConfigStoreError(f"Il campo {field} deve essere testo.")
+            raise ConfigStoreError(tr("config.field_not_text", field=field))
         if len(config[field]) > 4096:
-            raise ConfigStoreError(f"Il campo {field} è troppo lungo.")
+            raise ConfigStoreError(tr("config.field_too_long", field=field))
     if type(config["port"]) is not int or not 1 <= config["port"] <= 65535:
-        raise ConfigStoreError("La porta configurata non è valida.")
+        raise ConfigStoreError(tr("config.invalid_port"))
     if type(config["parallel"]) is not int or not 1 <= config["parallel"] <= 16:
-        raise ConfigStoreError("Il parallelismo configurato non è valido.")
+        raise ConfigStoreError(tr("config.invalid_parallel"))
     for field in REQUIRED_FIELDS - {"port", "parallel"}:
         if not config[field].strip():
-            raise ConfigStoreError(f"Il campo {field} non può essere vuoto.")
+            raise ConfigStoreError(tr("config.field_empty", field=field))
 
 
 def _validate_password(master_password):
@@ -110,20 +115,17 @@ def _validate_password(master_password):
         len(master_password) < MIN_MASTER_PASSWORD_LENGTH
     ):
         raise ConfigStoreError(
-            f"La password principale deve contenere almeno "
-            f"{MIN_MASTER_PASSWORD_LENGTH} caratteri."
+            tr("config.password_too_short", minimum=MIN_MASTER_PASSWORD_LENGTH)
         )
 
 
 def _validate_name(name):
     if not isinstance(name, str) or not name.strip():
-        raise ConfigStoreError("Il nome della configurazione non può essere vuoto.")
+        raise ConfigStoreError(tr("config.name_empty"))
     if name != name.strip() or not name.isprintable():
-        raise ConfigStoreError(
-            "Il nome della configurazione contiene caratteri non validi."
-        )
+        raise ConfigStoreError(tr("config.name_invalid"))
     if len(name) > MAX_PROFILE_NAME_LENGTH:
-        raise ConfigStoreError("Il nome della configurazione è troppo lungo.")
+        raise ConfigStoreError(tr("config.name_too_long"))
 
 
 def _parse_profiles(payload):
@@ -132,16 +134,16 @@ def _parse_profiles(payload):
         or set(payload) != {"profiles"}
         or not isinstance(payload["profiles"], list)
     ):
-        raise ConfigStoreError("L'elenco delle configurazioni non è valido.")
+        raise ConfigStoreError(tr("config.invalid_list"))
     profiles = {}
     seen = set()
     for entry in payload["profiles"]:
         if not isinstance(entry, dict) or set(entry) != {"name", "config"}:
-            raise ConfigStoreError("L'elenco delle configurazioni non è valido.")
+            raise ConfigStoreError(tr("config.invalid_list"))
         _validate_name(entry["name"])
         _validate_config(entry["config"])
         if entry["name"].casefold() in seen:
-            raise ConfigStoreError("L'elenco contiene nomi duplicati.")
+            raise ConfigStoreError(tr("config.duplicate_names"))
         seen.add(entry["name"].casefold())
         profiles[entry["name"]] = entry["config"]
     return profiles
@@ -175,9 +177,7 @@ class ConfigVault:
             if key != previous_name
         }
         if name.casefold() in {key.casefold() for key in profiles}:
-            raise ConfigStoreError(
-                f"Esiste già una configurazione con il nome «{name}»."
-            )
+            raise ConfigStoreError(tr("config.name_exists", name=name))
         profiles[name] = dict(config)
         self._commit(profiles)
 
@@ -189,7 +189,7 @@ class ConfigVault:
     def change_password(self, current_password, new_password):
         current_key = self._store._derive_key(current_password, self._salt)
         if not hmac.compare_digest(current_key, self._require_key()):
-            raise ConfigAuthenticationError("La password attuale non è corretta.")
+            raise ConfigAuthenticationError(tr("config.wrong_current_password"))
         _validate_password(new_password)
         salt = os.urandom(SALT_SIZE)
         key = self._store._derive_key(new_password, salt)
@@ -199,10 +199,7 @@ class ConfigVault:
             self._store._write_atomically(self._store.backup_path, self._revision)
             self._store.legacy_backup_path.unlink(missing_ok=True)
         except (ConfigStoreError, OSError) as exc:
-            raise ConfigStoreError(
-                "Password cambiata, ma non è stato possibile aggiornare le "
-                f"copie di sicurezza cifrate con quella precedente: {exc}"
-            ) from exc
+            raise ConfigStoreError(tr("config.backup_not_updated", error=exc)) from exc
 
     def close(self):
         self._key = None
@@ -210,7 +207,7 @@ class ConfigVault:
 
     def _require_key(self):
         if self._key is None:
-            raise ConfigStoreError("Le configurazioni non sono più sbloccate.")
+            raise ConfigStoreError(tr("config.locked"))
         return self._key
 
     def _commit(self, profiles, key=None, salt=None, backup=True):
@@ -219,11 +216,7 @@ class ConfigVault:
         data = self._store._encrypt(profiles, key, salt)
         current = self._store._read_file() if self._store.exists() else None
         if current != self._revision:
-            raise ConfigStoreError(
-                "Il file delle configurazioni è stato modificato da un'altra "
-                "finestra o applicazione. Chiudi e riapri la gestione "
-                "configurazioni."
-            )
+            raise ConfigStoreError(tr("config.modified_elsewhere"))
         if backup and current is not None:
             self._store._write_atomically(self._store.backup_path, current)
         self._store._write_atomically(self._store.path, data)
@@ -249,9 +242,7 @@ class ConfigStore:
             self.backup_path.unlink(missing_ok=True)
             self.legacy_backup_path.unlink(missing_ok=True)
         except OSError as exc:
-            raise ConfigStoreError(
-                f"Impossibile eliminare le configurazioni cifrate: {exc}"
-            ) from exc
+            raise ConfigStoreError(tr("config.delete_failed", error=exc)) from exc
 
     def create(self, master_password):
         """Return an empty vault; the file is written at the first save."""
@@ -263,13 +254,13 @@ class ConfigStore:
 
     def unlock(self, master_password):
         if not isinstance(master_password, str) or not master_password:
-            raise ConfigAuthenticationError("Password principale non inserita.")
+            raise ConfigAuthenticationError(tr("config.no_password"))
         encoded = self._read_file()
         envelope = self._parse_envelope(encoded)
         salt = self._decode_base64(envelope["salt"], SALT_SIZE, "salt")
         nonce = self._decode_base64(envelope["nonce"], NONCE_SIZE, "nonce")
         ciphertext = self._decode_base64(
-            envelope["ciphertext"], None, "contenuto cifrato"
+            envelope["ciphertext"], None, tr("config.encrypted_content")
         )
         key = self._derive_key(master_password, salt)
         try:
@@ -277,46 +268,34 @@ class ConfigStore:
                 nonce, ciphertext, ASSOCIATED_DATA[envelope["version"]]
             )
         except InvalidTag as exc:
-            raise ConfigAuthenticationError(
-                "Password errata oppure file cifrato alterato."
-            ) from exc
+            raise ConfigAuthenticationError(tr("config.wrong_password")) from exc
 
         try:
             payload = json.loads(plaintext.decode("utf-8"))
         except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-            raise ConfigStoreError(
-                "Il contenuto decifrato non è una configurazione JSON valida."
-            ) from exc
+            raise ConfigStoreError(tr("config.invalid_decrypted")) from exc
         if envelope["version"] == LEGACY_CONFIG_VERSION:
             _validate_config(payload)
             vault = ConfigVault(self, key, salt, {}, encoded)
             self._write_atomically(self.legacy_backup_path, encoded)
-            vault._commit({MIGRATED_PROFILE_NAME: payload}, backup=False)
+            vault._commit({tr("profiles.imported_name"): payload}, backup=False)
             return vault
         return ConfigVault(self, key, salt, _parse_profiles(payload), encoded)
 
     def _read_file(self):
         if self.path.is_symlink():
-            raise ConfigStoreError(
-                "Il file di configurazione non può essere un collegamento simbolico."
-            )
+            raise ConfigStoreError(tr("config.symlink"))
         try:
             file_stat = self.path.stat()
             if not stat.S_ISREG(file_stat.st_mode):
-                raise ConfigStoreError(
-                    "Il percorso della configurazione non è un file regolare."
-                )
+                raise ConfigStoreError(tr("config.not_regular"))
             if file_stat.st_size > MAX_CONFIG_FILE_SIZE:
-                raise ConfigStoreError("Il file di configurazione è troppo grande.")
+                raise ConfigStoreError(tr("config.file_too_large"))
             if os.name != "nt" and file_stat.st_mode & 0o077:
-                raise ConfigStoreError(
-                    "Permessi non sicuri sul file cifrato: impostare chmod 600."
-                )
+                raise ConfigStoreError(tr("config.permissions"))
             return self.path.read_bytes()
         except OSError as exc:
-            raise ConfigStoreError(
-                f"Impossibile leggere la configurazione cifrata: {exc}"
-            ) from exc
+            raise ConfigStoreError(tr("config.read_failed", error=exc)) from exc
 
     @staticmethod
     def _encrypt(profiles, key, salt):
@@ -331,11 +310,9 @@ class ConfigStore:
                 separators=(",", ":"),
             ).encode("utf-8")
         except (TypeError, ValueError, UnicodeEncodeError) as exc:
-            raise ConfigStoreError(
-                "Impossibile serializzare la configurazione."
-            ) from exc
+            raise ConfigStoreError(tr("config.serialize_failed")) from exc
         if len(plaintext) > MAX_CONFIG_PAYLOAD_SIZE:
-            raise ConfigStoreError("Le configurazioni occupano troppo spazio.")
+            raise ConfigStoreError(tr("config.content_too_large"))
         nonce = os.urandom(NONCE_SIZE)
         ciphertext = AESGCM(key).encrypt(
             nonce, plaintext, ASSOCIATED_DATA[CONFIG_VERSION]
@@ -370,22 +347,16 @@ class ConfigStore:
                 p=SCRYPT_P,
             ).derive(password_bytes)
         except MemoryError as exc:
-            raise ConfigStoreError(
-                "Memoria insufficiente per derivare la chiave di cifratura."
-            ) from exc
+            raise ConfigStoreError(tr("config.no_memory")) from exc
 
     @staticmethod
     def _decode_base64(value, expected_size, label):
         try:
             decoded = base64.b64decode(value, validate=True)
         except (binascii.Error, TypeError, ValueError) as exc:
-            raise ConfigStoreError(
-                f"Campo non valido nel file cifrato: {label}."
-            ) from exc
+            raise ConfigStoreError(tr("config.invalid_value", label=label)) from exc
         if expected_size is not None and len(decoded) != expected_size:
-            raise ConfigStoreError(
-                f"Lunghezza non valida nel file cifrato: {label}."
-            )
+            raise ConfigStoreError(tr("config.invalid_length", label=label))
         return decoded
 
     @staticmethod
@@ -393,23 +364,17 @@ class ConfigStore:
         try:
             envelope = json.loads(encoded.decode("ascii"))
         except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-            raise ConfigStoreError(
-                "Il file di configurazione cifrato non è un JSON valido."
-            ) from exc
+            raise ConfigStoreError(tr("config.invalid_json")) from exc
         if not isinstance(envelope, dict) or set(envelope) != {
             "version", "cipher", "kdf", "salt", "nonce", "ciphertext"
         }:
-            raise ConfigStoreError(
-                "Il formato del file di configurazione non è riconosciuto."
-            )
+            raise ConfigStoreError(tr("config.unknown_format"))
         if (
             type(envelope["version"]) is not int
             or envelope["version"] not in ASSOCIATED_DATA
             or envelope["cipher"] != CIPHER_NAME
         ):
-            raise ConfigStoreError(
-                "Versione o algoritmo di cifratura non supportati."
-            )
+            raise ConfigStoreError(tr("config.unsupported_version"))
         kdf = envelope["kdf"]
         if (
             not isinstance(kdf, dict)
@@ -419,16 +384,12 @@ class ConfigStore:
             or (kdf["n"], kdf["r"], kdf["p"])
             != (SCRYPT_N, SCRYPT_R, SCRYPT_P)
         ):
-            raise ConfigStoreError(
-                "Parametri di derivazione della chiave non supportati."
-            )
+            raise ConfigStoreError(tr("config.unsupported_kdf"))
         if not all(
             isinstance(envelope[field], str)
             for field in ("salt", "nonce", "ciphertext")
         ):
-            raise ConfigStoreError(
-                "Il file di configurazione cifrato contiene valori non validi."
-            )
+            raise ConfigStoreError(tr("config.invalid_values"))
         return envelope
 
     @staticmethod
@@ -456,9 +417,7 @@ class ConfigStore:
                 finally:
                     os.close(dir_fd)
         except OSError as exc:
-            raise ConfigStoreError(
-                f"Impossibile salvare la configurazione cifrata: {exc}"
-            ) from exc
+            raise ConfigStoreError(tr("config.write_failed", error=exc)) from exc
         finally:
             if temp_path is not None:
                 temp_path.unlink(missing_ok=True)

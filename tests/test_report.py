@@ -9,12 +9,15 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from openpyxl import load_workbook
 from PySide6.QtWidgets import QApplication
 
+from models import i18n
 from controllers.main_controller import MainController
 from models.config_store import ConfigStore
 from models.database import Database
 from models.report import generate_comparison_report, write_excel_report
 from views.main_window import MainWindow
 from workers.comparison_worker import ComparisonWorker
+
+i18n.set_language("it")
 
 
 class ReportTests(unittest.TestCase):

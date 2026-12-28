@@ -50,10 +50,27 @@ python main.py
 
 Non installare dipendenze nel Python di sistema con `sudo pip`.
 
+## Lingue
+
+All'avvio l'interfaccia è in italiano se il sistema è in italiano, in inglese
+negli altri casi. Dal menù **Lingua** si può scegliere una lingua diversa,
+attiva al riavvio, e caricare traduzioni proprie:
+
+1. **Esporta modello da tradurre…** crea un file di testo con tutte le scritte.
+2. Il file va salvato in UTF-8 con il codice della lingua come nome, per esempio
+   `de.lang` o, per personalizzare l'italiano, `it-custom.lang`.
+3. **Carica file di lingua…** lo controlla e lo aggiunge al menù.
+
+I testi mancanti o con segnaposto errati usano quelli predefiniti. I file caricati
+stanno nella cartella `languages` della configurazione utente; la lingua scelta è
+in `settings.json`, non cifrato perché non contiene dati di connessione. I testi
+inclusi sono in [lang/](lang/): ogni nuova scritta va aggiunta a entrambi i file.
+
 ## Uso
 
 La guida completa si apre dal menù **Aiuto > Guida**, dalla toolbar o con `F1`.
-È il file [help/guida.html](help/guida.html), consultabile anche con un browser.
+È il file [help/guida.html](help/guida.html), consultabile anche con un browser;
+per le altre lingue si apre [help/guide.html](help/guide.html), in inglese.
 
 1. Inserire host, porta, utente, percorso della chiave privata e directory
    remota; i campi di connessione non hanno valori precompilati.

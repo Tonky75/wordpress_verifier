@@ -49,21 +49,39 @@ python main.py
 
 Do not install packages into the system Python with `sudo pip`.
 
+## Languages
+
+At startup the interface is in Italian if the system is in Italian, and in
+English otherwise. The **Language** menu lets you choose another language, active
+after a restart, and load your own translations:
+
+1. **Export template to translate…** creates a text file with every text.
+2. Save it as UTF-8 with the language code as its name, for example `de.lang` or,
+   to customize English, `en-custom.lang`.
+3. **Load language file…** checks it and adds it to the menu.
+
+Texts that are missing or have wrong placeholders fall back to the built-in ones.
+Loaded files are kept in the `languages` folder of the user's configuration
+directory; the chosen language is in `settings.json`, unencrypted because it holds
+no connection data. Built-in texts are in [lang/](lang/): add every new text to
+both files.
+
 ## Usage
 
-The full guide, in Italian, opens from the **Aiuto > Guida** (Help > Guide)
-menu, the toolbar, or `F1`. It is the file [help/guida.html](help/guida.html),
-which can also be read in a browser.
+The full guide opens from the **Help > Guide**
+menu, the toolbar, or `F1`. It is the file [help/guide.html](help/guide.html),
+which can also be read in a browser. With Italian texts the application opens
+[help/guida.html](help/guida.html).
 
 1. Enter the host, port, username, private-key path, and remote directory.
    Connection fields are not pre-populated.
 2. Select the local backup directory and a path for the SQLite database.
 3. Start with the default parallelism setting (4).
-4. Select **Avvia scansione e confronto** (Start scan and compare). An Excel
+4. Select **Start scan and compare**. An Excel
    report named `YYYY-MM-DD-HHMMSS-report_confronto.xlsx` is automatically
    created next to the database when the scan finishes.
 5. To regenerate a report from saved results, select
-   **Confronta database / Esporta Excel** (Compare database / Export Excel).
+   **Compare database / Export Excel**.
    This does not reconnect to the SFTP server.
 
 The report includes the paths and values observed on both sides, including file
@@ -71,7 +89,7 @@ sizes, available dates, SHA-256, and CRC32. Date differences are shown as
 metadata but do not by themselves make a file substantively different.
 
 Files present on both sides but unreadable on at least one are reported as
-**Non verificato** (Not verified) with the reason, not as missing. The summary
+**Not verified** with the reason, not as missing. The summary
 includes the scan status and any warnings.
 
 ## Results and cancellation
@@ -79,11 +97,11 @@ includes the scan status and any warnings.
 The database contains the results (`remote_files` and `local_files`), the scan
 status (`scans`), and errors for individual files (`scan_errors`). The last
 completed scan is deleted only when a new one completes: if the new scan is
-cancelled or fails, **Confronta database / Esporta Excel** still uses the
+cancelled or fails, **Compare database / Export Excel** still uses the
 completed one and says so. If only an incomplete scan exists, files found on one
 side only are reported as not verified. Completed hashes are written in batches; partial hashes are not saved.
 
-Selecting **Annulla** (Cancel) stops discovery of new files and ongoing hashing.
+Selecting **Cancel** stops discovery of new files and ongoing hashing.
 SFTP connections are closed to unblock stalled reads. Complete results already
 buffered are saved. Closing the window requests the same cancellation and waits
 for the worker to finish.
@@ -93,10 +111,9 @@ SFTP does not portably provide a file creation date, so the remote
 
 ## Encrypted configuration
 
-**Gestione configurazioni…** (Manage configurations) opens a dedicated window
+**Manage configurations…** opens a dedicated window
 for creating, editing, duplicating, and deleting multiple named configurations.
-**Usa** (Use) fills the main window fields without starting a scan; **Dai campi
-attuali** (From current fields) does the reverse, preparing a new configuration
+**Use** fills the main window fields without starting a scan; **From current fields** does the reverse, preparing a new configuration
 from the values already entered.
 
 A single master password protects all configurations. It is requested when the
@@ -111,7 +128,7 @@ and macOS. On every save the previous version is kept, still encrypted, as
 `config.enc.json`. Changing the master password re-encrypts this copy as well.
 
 A file created by versions that supported a single configuration is converted
-when first unlocked, under the name "Configurazione importata". The encrypted
+when first unlocked, under the name "Imported configuration". The encrypted
 original is kept as `config.enc.json.v1.bak` until the master password is
 changed. Earlier versions of the application cannot read the new format.
 

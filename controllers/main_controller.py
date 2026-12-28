@@ -7,6 +7,7 @@ from controllers.config_manager_controller import (
     prompt_new_password,
 )
 from models.config_store import ConfigStore, ConfigStoreError
+from models.i18n import tr
 from models.report import default_report_path
 from views.config_manager import ConfigManagerDialog
 from workers.comparison_worker import ComparisonWorker
@@ -38,9 +39,8 @@ class MainController(QObject):
             return None if password is None else self.config_store.create(password)
         while True:
             password, accepted = self.view.prompt_password(
-                "Sblocca configurazioni",
-                "Inserisci la password principale. "
-                "La password non viene memorizzata.",
+                tr("unlock.title"),
+                tr("unlock.text"),
             )
             if not accepted:
                 return None
@@ -49,9 +49,8 @@ class MainController(QObject):
             except ConfigStoreError as exc:
                 message = str(exc)
             if self.config_store.backup_path.exists():
-                message += (
-                    "\n\nCopia di sicurezza cifrata disponibile: "
-                    f"{self.config_store.backup_path}"
+                message += tr(
+                    "unlock.backup_available", path=self.config_store.backup_path
                 )
             action = self.view.ask_unlock_failed(message)
             if action == "reset":
@@ -61,25 +60,24 @@ class MainController(QObject):
 
     def _delete_all_configurations(self):
         if not self.view.confirm(
-            "Elimina tutte le configurazioni",
-            "Eliminare definitivamente tutte le configurazioni salvate e le "
-            "relative copie di sicurezza? Non potranno essere recuperate.",
+            tr("unlock.reset_title"),
+            tr("unlock.reset_question"),
         ):
             return
         try:
             self.config_store.delete()
         except ConfigStoreError as exc:
-            self.view.show_warning("Eliminazione non riuscita", str(exc))
+            self.view.show_warning(tr("common.delete_failed"), str(exc))
             return
-        self.view.status.setText("Configurazioni eliminate.")
-        self.view.log.append("Configurazioni eliminate.")
+        self.view.status.setText(tr("unlock.reset_done"))
+        self.view.log.append(tr("unlock.reset_done"))
 
     @Slot()
     def open_config_manager(self):
         try:
             vault = self._unlock_configurations()
         except ConfigStoreError as exc:
-            self.view.show_warning("Configurazioni non disponibili", str(exc))
+            self.view.show_warning(tr("unlock.unavailable"), str(exc))
             return
         if vault is None:
             return
@@ -96,23 +94,23 @@ class MainController(QObject):
             return
         name, config = manager.selected
         self.view.connection.set_configuration(config)
-        message = f"Configurazione «{name}» caricata."
+        message = tr("profiles.loaded", name=name)
         self.view.status.setText(message)
         self.view.log.append(message)
 
     def cancel_scan(self):
         if self._scan_active and self.worker:
             worker = self.worker
-            operation = "scansione"
+            request = tr("log.cancel_scan")
         elif self._comparison_active and self.comparison_worker:
             worker = self.comparison_worker
-            operation = "confronto"
+            request = tr("log.cancel_comparison")
         else:
             return
         if worker:
             self.view.cancel_action.setEnabled(False)
-            self.view.status.setText("Annullamento in corso...")
-            self.view.log.append(f"Richiesta di annullamento {operation} inviata.")
+            self.view.status.setText(tr("status.cancelling"))
+            self.view.log.append(request)
             worker.cancel()
 
     @Slot()
@@ -127,8 +125,8 @@ class MainController(QObject):
         self.view.start_action.setEnabled(False)
         self.view.compare_action.setEnabled(False)
         self.view.cancel_action.setEnabled(False)
-        self.view.status.setText("Annullamento operazione per chiusura...")
-        self.view.log.append("Chiusura richiesta: annullamento dell'operazione.")
+        self.view.status.setText(tr("status.closing"))
+        self.view.log.append(tr("log.closing"))
         if self.worker and self._scan_active:
             self.worker.cancel()
         if self.comparison_worker and self._comparison_active:
@@ -174,7 +172,7 @@ class MainController(QObject):
         cfg = self.view.connection.configuration()
         if not all((cfg["host"], cfg["username"], cfg["remote_root"],
                     cfg["local_root"], cfg["database"], cfg["key_file"])):
-            self.view.status.setText("Compila tutti i campi.")
+            self.view.status.setText(tr("status.fill_fields"))
             return
 
         self.view.start_action.setEnabled(False)
@@ -183,10 +181,11 @@ class MainController(QObject):
         self.view.progress.setValue(0)
         self.view.log.clear()
         self._last_phase_message = None
-        self.view.summary.setText("Scansione in corso...")
-        self.view.status.setText("Avvio...")
+        self.view.summary.setText(tr("status.scanning"))
+        self.view.status.setText(tr("status.starting"))
         self.worker = ScanWorker(cfg)
         self.worker.progress.connect(self.on_progress)
+        self.worker.file_progress.connect(self.on_file_progress)
         self.worker.completed.connect(self.on_completed)
         self.worker.failed.connect(self.on_failed)
         self.worker.cancelled.connect(self.on_cancelled)
@@ -199,10 +198,10 @@ class MainController(QObject):
             return
         database_path = Path(self.view.database.text().strip()).expanduser()
         if not database_path.is_file():
-            message = f"Database non trovato: {database_path}"
+            message = tr("error.database_missing", path=database_path)
             self.view.status.setText(message)
             self.view.log.append(message)
-            self.view.show_warning("Database non trovato", message)
+            self.view.show_warning(tr("error.database_missing_title"), message)
             return
 
         default_report = default_report_path(database_path)
@@ -218,8 +217,8 @@ class MainController(QObject):
         self.view.progress.setValue(0)
         self.view.log.clear()
         self._last_phase_message = None
-        self.view.summary.setText("Confronto in corso...")
-        self.view.status.setText("Avvio confronto...")
+        self.view.summary.setText(tr("status.comparing"))
+        self.view.status.setText(tr("status.starting_comparison"))
 
         self.comparison_worker = ComparisonWorker(database_path, output_path)
         self.comparison_worker.progress.connect(self.on_progress)
@@ -234,6 +233,17 @@ class MainController(QObject):
 
     @Slot(int, str)
     def on_progress(self, value, message):
+        """Show an operation phase and record it in the log."""
+        if self._closing:
+            return
+        self.on_file_progress(value, message)
+        if message != self._last_phase_message:
+            self.view.log.append(message)
+            self._last_phase_message = message
+
+    @Slot(int, str)
+    def on_file_progress(self, value, message):
+        """Show frequent updates, which would flood the log."""
         if self._closing:
             return
         if value < 0:
@@ -243,12 +253,6 @@ class MainController(QObject):
                 self.view.progress.setRange(0, 100)
             self.view.progress.setValue(value)
         self.view.status.setText(message)
-        if not message.startswith((
-            "Hash locale:", "Hash remoto SFTP:", "Directory SFTP:"
-        )):
-            if message != self._last_phase_message:
-                self.view.log.append(message)
-                self._last_phase_message = message
 
     @Slot(object)
     def on_completed(self, result):
@@ -259,31 +263,33 @@ class MainController(QObject):
         if self.view.progress.maximum() == 0:
             self.view.progress.setRange(0, 100)
         comp = result["comparison"]
-        summary = (
-            f"Scansione: {result['scan_id']}\n"
-            f"File elaborati: {result['local_ok']} locali, {result['remote_ok']} remoti.\n"
-            f"Identici (SHA-256): {comp['identical']}\n"
-            f"Solo remoti: {len(comp['only_remote'])}\n"
-            f"Solo locali: {len(comp['only_local'])}\n"
-            f"Hash differenti: {len(comp['different'])}\n"
-            f"Non verificati: {len(comp['unverified'])}"
+        summary = tr(
+            "summary.scan",
+            scan_id=result["scan_id"],
+            local=result["local_ok"],
+            remote=result["remote_ok"],
+            identical=comp["identical"],
+            only_remote=len(comp["only_remote"]),
+            only_local=len(comp["only_local"]),
+            different=len(comp["different"]),
+            unverified=len(comp["unverified"]),
         )
         self.view.summary.setText(summary)
         self.view.log.append(summary)
-        self.view.log.append(f"Rapporto Excel: {result['report_path']}")
+        self.view.log.append(tr("summary.report", path=result["report_path"]))
         if result["local_errors"] or result["remote_errors"]:
-            self.view.log.append("\nERRORI:")
+            self.view.log.append(tr("log.errors"))
             for error in result["local_errors"][:30] + result["remote_errors"][:30]:
                 self.view.log.append(error)
-            self.view.status.setText("Completato con errori: verifica il registro.")
+            self.view.status.setText(tr("status.completed_errors"))
         else:
-            self.view.status.setText("Completato correttamente.")
+            self.view.status.setText(tr("status.completed"))
 
         for title, items in (
-            ("Presenti solo sul server", comp["only_remote"]),
-            ("Presenti solo in locale", comp["only_local"]),
-            ("Hash differenti", comp["different"]),
-            ("Non verificati per errori di lettura", comp["unverified"]),
+            (tr("log.only_remote"), comp["only_remote"]),
+            (tr("log.only_local"), comp["only_local"]),
+            (tr("log.different"), comp["different"]),
+            (tr("log.unverified"), comp["unverified"]),
         ):
             if items:
                 self.view.log.append("\n" + title + ":")
@@ -295,28 +301,30 @@ class MainController(QObject):
             return
         comparison = result["comparison"]
         summary = (
-            f"Confronto database: scansione {result['scan_id']}\n"
-            f"File remoti: {comparison['remote_count']}; "
-            f"file locali: {comparison['local_count']}.\n"
-            f"Identici: {comparison['identical']}; "
-            f"solo remoti: {len(comparison['only_remote'])}; "
-            f"solo locali: {len(comparison['only_local'])}; "
-            f"differenti: {len(comparison['different'])}; "
-            f"non verificati: {len(comparison['unverified'])}.\n"
-            f"Stato scansione: {comparison['status_label']}"
-            f" (inizio: {comparison['started_at'] or 'non disponibile'}).\n"
-            + "".join(f"ATTENZIONE: {text}\n" for text in comparison["warnings"])
-            +
-            f"Rapporto Excel: {result['report_path']}"
+            tr(
+                "summary.comparison",
+                scan_id=result["scan_id"],
+                remote=comparison["remote_count"],
+                local=comparison["local_count"],
+                identical=comparison["identical"],
+                only_remote=len(comparison["only_remote"]),
+                only_local=len(comparison["only_local"]),
+                different=len(comparison["different"]),
+                unverified=len(comparison["unverified"]),
+                status=comparison["status_label"],
+                started=comparison["started_at"] or tr("common.not_available"),
+            )
+            + "".join(
+                tr("summary.warning", text=text) for text in comparison["warnings"]
+            )
+            + tr("summary.report", path=result["report_path"])
         )
         self.view.summary.setText(summary)
         self.view.log.append(summary)
         if comparison["warnings"] or comparison["unverified"]:
-            self.view.status.setText(
-                "Rapporto creato con avvisi: verifica il riepilogo."
-            )
+            self.view.status.setText(tr("status.report_warnings"))
         else:
-            self.view.status.setText("Confronto e rapporto Excel completati.")
+            self.view.status.setText(tr("status.comparison_completed"))
 
     @Slot(str)
     def on_comparison_failed(self, message):
@@ -324,9 +332,9 @@ class MainController(QObject):
             return
         if self.view.progress.maximum() == 0:
             self.view.progress.setRange(0, 100)
-        first_line = message.splitlines()[0] if message else "Errore non specificato"
-        self.view.status.setText(f"Confronto non completato. {first_line}")
-        self.view.log.append("ERRORE:\n" + message)
+        first_line = message.splitlines()[0] if message else tr("error.unspecified")
+        self.view.status.setText(tr("status.comparison_failed", error=first_line))
+        self.view.log.append(tr("log.error") + message)
 
     @Slot()
     def on_comparison_cancelled(self):
@@ -335,9 +343,9 @@ class MainController(QObject):
         if self.view.progress.maximum() == 0:
             self.view.progress.setRange(0, 100)
         self.view.progress.setValue(0)
-        self.view.status.setText("Confronto annullato.")
-        self.view.log.append("Confronto annullato.")
-        self.view.summary.setText("Confronto annullato.")
+        self.view.status.setText(tr("status.comparison_cancelled"))
+        self.view.log.append(tr("status.comparison_cancelled"))
+        self.view.summary.setText(tr("status.comparison_cancelled"))
 
     @Slot(str)
     def on_failed(self, message):
@@ -348,9 +356,9 @@ class MainController(QObject):
         self.view.cancel_action.setEnabled(False)
         if self.view.progress.maximum() == 0:
             self.view.progress.setRange(0, 100)
-        first_line = message.splitlines()[0] if message else "Errore non specificato"
-        self.view.status.setText(f"Scansione non completata. {first_line}")
-        self.view.log.append("ERRORE:\n" + message)
+        first_line = message.splitlines()[0] if message else tr("error.unspecified")
+        self.view.status.setText(tr("status.scan_failed", error=first_line))
+        self.view.log.append(tr("log.error") + message)
 
     @Slot()
     def on_cancelled(self):
@@ -362,11 +370,6 @@ class MainController(QObject):
         if self.view.progress.maximum() == 0:
             self.view.progress.setRange(0, 100)
         self.view.progress.setValue(0)
-        self.view.status.setText(
-            "Scansione annullata; hash completi salvati nel database."
-        )
-        self.view.log.append(
-            "Scansione annullata. Gli hash in corso sono stati interrotti; "
-            "i risultati completi nel buffer sono stati salvati nel database."
-        )
-        self.view.summary.setText("Scansione annullata.")
+        self.view.status.setText(tr("status.scan_cancelled"))
+        self.view.log.append(tr("log.scan_cancelled"))
+        self.view.summary.setText(tr("summary.scan_cancelled"))

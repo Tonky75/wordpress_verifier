@@ -3,35 +3,34 @@ import os
 from PySide6.QtCore import QObject, Qt, Slot
 
 from models.config_store import MIN_MASTER_PASSWORD_LENGTH, ConfigStoreError
+from models.i18n import tr
 from views.connection_form import DEFAULT_CONFIGURATION
 
 
 def prompt_new_password(view):
     """Ask twice for a new master password; return None if not confirmed."""
     password, accepted = view.prompt_password(
-        "Crea password principale",
-        f"Inserisci una password di almeno "
-        f"{MIN_MASTER_PASSWORD_LENGTH} caratteri. Non verrà memorizzata.",
+        tr("password.create_title"),
+        tr("password.create_text", minimum=MIN_MASTER_PASSWORD_LENGTH),
     )
     if not accepted:
         return None
     if len(password) < MIN_MASTER_PASSWORD_LENGTH:
         view.show_warning(
-            "Password troppo corta",
-            f"La password deve contenere almeno "
-            f"{MIN_MASTER_PASSWORD_LENGTH} caratteri.",
+            tr("password.too_short_title"),
+            tr("password.too_short", minimum=MIN_MASTER_PASSWORD_LENGTH),
         )
         return None
     confirmation, confirmed = view.prompt_password(
-        "Conferma password principale",
-        "Reinserisci la password principale.",
+        tr("password.confirm_title"),
+        tr("password.confirm_text"),
     )
     if not confirmed:
         return None
     if password != confirmation:
         view.show_warning(
-            "Password non coincidenti",
-            "Le password inserite non coincidono.",
+            tr("password.mismatch_title"),
+            tr("password.mismatch"),
         )
         return None
     return password
@@ -87,7 +86,7 @@ class ConfigManagerController(QObject):
         self.view.connection.set_configuration(config)
         self._saved_state = self._form_state()
         self.view.set_profiles(self._names(), name)
-        self.view.status.setText("" if name else "Nuova configurazione.")
+        self.view.status.setText("" if name else tr("profiles.new"))
         self.view.duplicate_button.setEnabled(name is not None)
         self.view.delete_button.setEnabled(name is not None)
 
@@ -95,7 +94,7 @@ class ConfigManagerController(QObject):
         self._show(None)
         self.view.name.setText(name)
         self.view.connection.set_configuration(config)
-        self.view.status.setText("Nuova configurazione, non ancora salvata.")
+        self.view.status.setText(tr("profiles.new_unsaved"))
         self.view.name.setFocus()
 
     def _resolve_unsaved_changes(self):
@@ -136,23 +135,23 @@ class ConfigManagerController(QObject):
         if self._current is None or not self._resolve_unsaved_changes():
             return
         config = self.vault.profiles[self._current]
-        self._show_draft(f"{self._current} (copia)", config)
+        self._show_draft(tr("profiles.copy_name", name=self._current), config)
 
     @Slot()
     def delete_profile(self):
         name = self._current
         if name is None or not self.view.confirm(
-            "Elimina configurazione", f"Eliminare la configurazione «{name}»?"
+            tr("profiles.delete_title"), tr("profiles.delete_question", name=name)
         ):
             return
         try:
             self.vault.delete_profile(name)
         except ConfigStoreError as exc:
-            self.view.show_warning("Eliminazione non riuscita", str(exc))
+            self.view.show_warning(tr("common.delete_failed"), str(exc))
             return
         names = self._names()
         self._show(names[0] if names else None)
-        self.view.status.setText(f"Configurazione «{name}» eliminata.")
+        self.view.status.setText(tr("profiles.deleted", name=name))
 
     @Slot()
     def save_profile(self):
@@ -166,19 +165,17 @@ class ConfigManagerController(QObject):
             == _database_key(config["database"])
         ]
         if sharing and not self.view.confirm(
-            "Database condiviso",
-            f"Il database è già usato da «{sharing[0]}». Una scansione completa "
-            "elimina i risultati precedenti presenti nello stesso database, "
-            "anche se di un altro sito.\n\nSalvare comunque?",
+            tr("profiles.shared_database_title"),
+            tr("profiles.shared_database", name=sharing[0]),
         ):
             return False
         try:
             self.vault.save_profile(name, config, previous_name=self._current)
         except ConfigStoreError as exc:
-            self.view.show_warning("Salvataggio non riuscito", str(exc))
+            self.view.show_warning(tr("profiles.save_failed"), str(exc))
             return False
         self._show(name)
-        self.view.status.setText(f"Configurazione «{name}» salvata.")
+        self.view.status.setText(tr("profiles.saved", name=name))
         return True
 
     @Slot()
@@ -186,7 +183,7 @@ class ConfigManagerController(QObject):
         if not self._resolve_unsaved_changes():
             return
         if self._current is None:
-            self.view.status.setText("Seleziona o salva una configurazione.")
+            self.view.status.setText(tr("profiles.select_or_save"))
             return
         self.selected = (self._current, self.vault.profiles[self._current])
         self.view.accept()
@@ -194,7 +191,7 @@ class ConfigManagerController(QObject):
     @Slot()
     def change_password(self):
         current, accepted = self.view.prompt_password(
-            "Cambia password principale", "Inserisci la password attuale."
+            tr("password.change_title"), tr("password.current")
         )
         if not accepted:
             return
@@ -204,12 +201,11 @@ class ConfigManagerController(QObject):
         try:
             self.vault.change_password(current, password)
         except ConfigStoreError as exc:
-            self.view.show_warning("Cambio password", str(exc))
+            self.view.show_warning(tr("password.change_failed_title"), str(exc))
             return
         self.view.show_information(
-            "Password cambiata",
-            "Le configurazioni e la copia di sicurezza sono state cifrate con "
-            "la nuova password.",
+            tr("password.changed_title"),
+            tr("password.changed"),
         )
 
     @Slot()
