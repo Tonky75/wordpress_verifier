@@ -2,10 +2,32 @@
 
 English | [Italiano](README_IT.md)
 
-A Python desktop application for comparing a local WordPress backup with files
-in a remote directory accessible over SFTP. It calculates SHA-256 and CRC32,
-compares file sizes, and creates an Excel report. It does not modify or
-synchronize files.
+**Is your WordPress backup really complete?** Compare it file by file with your
+live site over SFTP and get an Excel report of what's missing or different.
+
+![Main window with the SFTP connection, backup folder and scan controls](screenshot/2027-01-01%2021-53-18.png)
+
+*Main window, shown in Italian. The interface is also available in English.*
+
+## The problem
+
+A backup can finish without an obvious error and still have gaps: an interrupted
+transfer, a truncated upload, a folder that was never included. You usually find
+out when you need to restore it.
+
+WordPress Backup Verifier checks the files beforehand. It reads every regular
+file on the server and in your local copy, compares size, SHA-256 and CRC32, and
+tells you:
+
+- **what is missing** from the backup, or exists only in the backup;
+- **what is different**, even when the file size is the same;
+- **what could not be checked**, and why.
+
+It is a free, open-source desktop application for Linux. It needs no WordPress
+plugin and never modifies or synchronizes your files. It checks files only, not
+the contents of the MySQL/MariaDB database.
+
+[Get started](#installation-and-launch-on-linux) · [How to use it](#usage)
 
 ## Features and scope
 
@@ -111,6 +133,10 @@ SFTP does not portably provide a file creation date, so the remote
 
 ## Encrypted configuration
 
+![Configuration manager with the list of saved configurations and the editing form](screenshot/2027-01-01%2021-55-06.png)
+
+*Configuration manager, shown in Italian.*
+
 **Manage configurations…** opens a dedicated window
 for creating, editing, duplicating, and deleting multiple named configurations.
 **Use** fills the main window fields without starting a scan; **From current fields** does the reverse, preparing a new configuration
@@ -155,6 +181,12 @@ tracked or protect Git history. Before making a repository public, review all
 tracked files and the complete history for secrets, personal data, local paths,
 or website data. Never put real credentials in source code, tests, logs, or
 published reports.
+
+## Support the project
+
+If this tool helped you check a backup, a star on GitHub helps other WordPress
+users find it. Bug reports and suggestions are welcome in the
+[issues](https://github.com/Tonky75/wordpress_verifier/issues).
 
 ## License and distribution
 

@@ -2,10 +2,31 @@
 
 [English](README.md) | Italiano
 
-Applicazione desktop Python per confrontare i file di un backup WordPress
-presente in locale con i file di una directory remota accessibile via SFTP.
-Calcola SHA-256 e CRC32, confronta dimensioni e produce un rapporto Excel.
-Non modifica né sincronizza i file.
+**Il tuo backup WordPress è davvero completo?** Confrontalo file per file con il
+sito online via SFTP e ottieni un rapporto Excel di ciò che manca o è diverso.
+
+![Finestra principale con connessione SFTP, cartella del backup e comandi di scansione](screenshot/2027-01-01%2021-53-18.png)
+
+*La finestra principale.*
+
+## Il problema
+
+Un backup può terminare senza errori evidenti e avere comunque delle lacune: un
+trasferimento interrotto, un file troncato, una cartella mai inclusa. Di solito
+lo si scopre quando serve ripristinarlo.
+
+WordPress Backup Verifier controlla i file prima. Legge tutti i file regolari sul
+server e nella copia locale, ne confronta dimensione, SHA-256 e CRC32 e ti dice:
+
+- **che cosa manca** nel backup, o esiste solo nel backup;
+- **che cosa è diverso**, anche quando la dimensione è la stessa;
+- **che cosa non è stato possibile verificare**, e perché.
+
+È un'applicazione desktop per Linux, libera e open source. Non richiede plugin
+WordPress e non modifica né sincronizza mai i tuoi file. Controlla solo i file,
+non il contenuto del database MySQL/MariaDB.
+
+[Per iniziare](#installazione-e-avvio-su-linux) · [Come si usa](#uso)
 
 ## Funzioni e limiti
 
@@ -113,6 +134,10 @@ creazione.
 
 ## Configurazione cifrata
 
+![Gestione configurazioni con l'elenco di quelle salvate e il modulo di modifica](screenshot/2027-01-01%2021-55-06.png)
+
+*La finestra di gestione delle configurazioni.*
+
 **Gestione configurazioni…** apre una finestra dedicata in cui creare,
 modificare, duplicare ed eliminare più configurazioni con nome. **Usa** compila
 i campi della finestra principale senza avviare la scansione; **Dai campi
@@ -162,6 +187,12 @@ non protegge la cronologia Git. Prima di rendere pubblico un repository,
 controllare i file tracciati e tutta la cronologia per segreti, dati personali,
 percorsi locali o dati del sito. Non inserire mai credenziali reali nel codice,
 nei test, nei log o nei rapporti pubblicati.
+
+## Sostieni il progetto
+
+Se questo strumento ti è servito per controllare un backup, una stella su GitHub
+aiuta altri utenti WordPress a trovarlo. Segnalazioni di errori e suggerimenti
+sono benvenuti nelle [issue](https://github.com/Tonky75/wordpress_verifier/issues).
 
 ## Licenza e distribuzione
 
